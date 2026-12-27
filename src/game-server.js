@@ -15,7 +15,11 @@ const ACTIONS = {
   removeTask: (room, id, d) => room.removeTask(id, d.taskId),
   kick: (room, id, d) => room.kick(id, d.playerId),
   start: (room, id) => room.start(id),
+  mic: (room, id, d) => room.setMic(id, d.on),
+  scan: (room, id) => room.startScan(id),
+  scanReport: (room, id, d) => room.scanReport(id, d),
   kill: (room, id, d) => room.kill(id, d.playerId),
+  tag: (room, id, d) => room.tag(id, d.playerId),
   answerKill: (room, id, d) => room.answerKill(id, d.wasTagged),
   completeTask: (room, id, d) => room.completeTask(id, d.taskId),
   report: (room, id, d) => room.report(id, d.playerId),
@@ -88,11 +92,12 @@ export class GameServer extends DurableObject {
   }
 
   handle(phone, code, event, data) {
-    if (event === 'ping') return {};
+    if (event === 'ping') return { now: Date.now() }; // phones set their clocks by this
     if (event === 'act') {
       if (!this.room || !phone.playerId) throw new GameError('You are not in a game');
       if (!Object.hasOwn(ACTIONS, data.type)) throw new GameError('Unknown action');
       ACTIONS[data.type](this.room, phone.playerId, data);
+      if (data.type === 'scan') this.sendScan();
       return {};
     }
     if (event !== 'create' && event !== 'join') throw new GameError('Unknown message');
@@ -118,6 +123,20 @@ export class GameServer extends DurableObject {
     }
     phone.playerId = player.id;
     return { code, token: player.token };
+  }
+
+  /** Tell the phones in a scan when to chirp. Their screens don't show it. */
+  sendScan() {
+    const { id, killerId, sound, plan, startsAt } = this.room.scan;
+    for (const [socket, { playerId }] of this.phones) {
+      const isHunter = playerId === killerId;
+      const chirpAt = isHunter ? plan.hunter : plan.targets[playerId];
+      if (!chirpAt) continue;
+      this.send(socket, {
+        event: 'scan',
+        data: { id, sound, startsAt, chirpAt, seconds: plan.seconds, role: isHunter ? 'hunter' : 'target' },
+      });
+    }
   }
 
   send(socket, message) {

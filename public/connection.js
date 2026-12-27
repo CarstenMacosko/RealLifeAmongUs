@@ -12,8 +12,9 @@ export class Connection {
   #retries = 0;
   #pingTimer;
   #connecting = false;
+  #clock = { offset: 0, trip: Infinity }; // server time minus ours, from the quickest ping
 
-  /** handlers: { state(message), removed(), offline() } */
+  /** handlers: { joined(), state(message), removed(), offline(), scan(orders) } */
   constructor(baseUrl, handlers) {
     this.baseUrl = baseUrl.replace(/^http/, 'ws');
     this.handlers = handlers;
@@ -43,6 +44,17 @@ export class Connection {
     if (!this.#session || this.#connecting) return;
     if (this.#socket?.readyState === WebSocket.OPEN) this.#ping();
     else this.resume(this.#session);
+  }
+
+  /** What time it is on the server, in milliseconds. */
+  serverNow() {
+    return Date.now() + this.#clock.offset;
+  }
+
+  /** The quicker a ping comes back, the better it tells us the server's time. */
+  async syncClock() {
+    this.#clock.trip = Infinity;
+    for (let i = 0; i < 6; i++) await this.#ping();
   }
 
   /** Forget the game and hang up. */
@@ -75,8 +87,10 @@ export class Connection {
       return /^([a-z]{4}|new)$/i.test(path) ? FAILED : { ok: false, error: 'Game codes are 4 letters' };
     }
     const reply = await this.send(event, data);
-    if (reply.ok) this.#session = { code: reply.code, token: reply.token };
-    else this.#hangUp();
+    if (reply.ok) {
+      this.#session = { code: reply.code, token: reply.token };
+      this.handlers.joined?.(); // also after every reconnect
+    } else this.#hangUp();
     return reply;
   }
 
@@ -89,6 +103,7 @@ export class Connection {
       const message = JSON.parse(e.data);
       if (message.id) this.#waiting.get(message.id)?.(message.reply);
       else if (message.event === 'state') this.handlers.state(message.data);
+      else if (message.event === 'scan') this.handlers.scan?.(message.data);
       else if (message.event === 'removed') this.#removed();
     });
     this.#pingTimer = setInterval(() => this.#ping(), PING_MS);
@@ -106,7 +121,10 @@ export class Connection {
   async #ping() {
     const socket = this.#socket;
     if (socket?.readyState !== WebSocket.OPEN) return;
+    const sent = Date.now();
     const reply = await this.send('ping');
+    const trip = Date.now() - sent;
+    if (reply.ok && trip <= this.#clock.trip) this.#clock = { offset: reply.now - (sent + trip / 2), trip };
     if (!reply.ok && socket === this.#socket) this.#lost();
   }
 

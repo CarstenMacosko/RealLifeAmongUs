@@ -4,12 +4,17 @@
 //
 // This file knows nothing about networking, so it is easy to test: call
 // methods on a Room, then look at room.viewFor(id).
+import { measureDistances, planChirps } from './ranging.js';
 import { DEFAULT_TASKS } from './tasks.js';
 
 const randomUUID = () => crypto.randomUUID();
 
 export const MIN_PLAYERS = 4;
 export const MAX_PLAYERS = 20;
+const KILL_WINDOW_MS = 5_000; // after a scan, how long the imposter has to pick someone
+const KILL_WINDOW_GRACE_MS = 500; // forgives a slow connection
+const SCAN_LEAD_MS = 500; // time for the orders to reach every phone
+const SCAN_REPLY_MS = 3_000; // how long to wait for phones to report what they heard
 const CONFIRM_KILL_MS = 20_000; // how long a victim has to answer
 const FALSE_REPORT_COOLDOWN_MS = 30_000;
 const HOST_TIMEOUT_MS = 20_000;
@@ -18,9 +23,13 @@ const HOST_TIMEOUT_MS = 20_000;
 export const SETTING_LIMITS = {
   imposters: [1, 1, 5],
   killCooldownSec: [45, 5, 300],
+  killRangeM: [3, 1, 10],
   tasksPerPlayer: [4, 1, 10],
   votingSec: [120, 15, 600],
 };
+
+// 'silent' is above most people's hearing. 'quiet' is easier for phones to hear, but some people hear it too.
+const CHIRP_SOUNDS = ['silent', 'quiet'];
 
 /** An error that is safe to show to the player. */
 export class GameError extends Error {}
@@ -46,11 +55,12 @@ export class Room {
     this.phase = 'lobby'; // lobby -> playing <-> meeting -> ended -> lobby
     this.players = new Map();
     this.hostId = null;
-    this.settings = { revealEjectedRole: true };
+    this.settings = { revealEjectedRole: true, chirpSound: 'silent' };
     for (const [key, [initial]] of Object.entries(SETTING_LIMITS)) this.settings[key] = initial;
     this.taskPool = DEFAULT_TASKS.map((task) => ({ id: randomUUID(), ...task }));
     this.meeting = null;
     this.result = null;
+    this.scan = null; // the chirp scan going on right now, if any
   }
 
   // ---------- Saving ----------
@@ -63,8 +73,9 @@ export class Room {
 
   static load({ players, ...rest }, now = Date.now) {
     const room = Object.assign(new Room(rest.code, now), rest);
+    room.settings = { ...new Room(rest.code).settings, ...rest.settings };
     // Nobody is connected right after a restart. Phones rejoin on their own.
-    room.players = new Map(players.map((p) => [p.id, { ...p, connected: false, lastSeen: now() }]));
+    room.players = new Map(players.map((p) => [p.id, { ...p, connected: false, mic: false, lastSeen: now() }]));
     return room;
   }
 
@@ -82,6 +93,7 @@ export class Room {
       token: randomUUID(), // secret: lets a phone reconnect as this player
       name,
       connected: true,
+      mic: false, // is their microphone on, so scans can find them?
       lastSeen: this.now(),
       ...this.freshStats(),
     };
@@ -99,6 +111,7 @@ export class Room {
       tasks: [],
       killReadyAt: 0,
       taggedUntil: null, // an imposter says they killed us, and we have until then to answer
+      scanResult: null, // imposters only: { targets: [{ id, name, meters }], until, deaf }
       lastKill: null, // imposters only: { victimId, name, status: 'waiting' | 'confirmed' | 'denied' }
       reportReadyAt: 0,
     };
@@ -116,6 +129,7 @@ export class Room {
     const player = this.players.get(id);
     if (!player) return;
     player.connected = false;
+    player.mic = false;
     player.lastSeen = this.now();
   }
 
@@ -146,6 +160,8 @@ export class Room {
       if (Object.hasOwn(SETTING_LIMITS, key)) {
         const [, min, max] = SETTING_LIMITS[key];
         check(Number.isInteger(value) && value >= min && value <= max, 'That setting is out of range');
+      } else if (key === 'chirpSound') {
+        check(CHIRP_SOUNDS.includes(value), 'Unknown chirp sound');
       } else if (key === 'revealEjectedRole') {
         check(typeof value === 'boolean', 'Invalid setting');
       } else {
@@ -211,10 +227,81 @@ export class Room {
   beginPlaying() {
     this.phase = 'playing';
     this.meeting = null;
+    this.scan = null;
     for (const p of this.players.values()) {
       p.killReadyAt = this.now() + this.settings.killCooldownSec * 1000;
       p.lastKill = null;
+      p.scanResult = null;
     }
+  }
+
+  setMic(id, on) {
+    this.requirePlayer(id).mic = on === true;
+  }
+
+  /**
+   * Step 1 of a kill: everyone's phone chirps, to find out who is close enough.
+   * The server sends out this.scan, and phones answer with scanReport().
+   */
+  startScan(id) {
+    this.requirePhase('playing');
+    const killer = this.requireReadyToKill(id);
+    check(killer.mic, 'Turn on your microphone first');
+    check(!this.scan, 'Your phone is busy. Try again in a few seconds');
+    const targets = this.killTargets(killer).filter((p) => p.connected && p.mic).map((p) => p.id);
+    const plan = planChirps(targets);
+    killer.scanResult = null;
+    this.scan = {
+      id: randomUUID(), killerId: id, sound: this.settings.chirpSound, plan, reports: {},
+      startsAt: this.now() + SCAN_LEAD_MS,
+      endsAt: this.now() + SCAN_LEAD_MS + plan.seconds * 1000 + SCAN_REPLY_MS,
+    };
+  }
+
+  /** What one phone heard. See analyze() in public/dsp.js. */
+  scanReport(id, { scanId, own, heard } = {}) {
+    if (this.scan?.id !== scanId) return; // too late
+    if (id !== this.scan.killerId && !Object.hasOwn(this.scan.plan.targets, id)) return;
+    const times = (list) => (Array.isArray(list) ? list.slice(0, 60).map((t) => (Number.isFinite(t) ? t : null)) : []);
+    this.scan.reports[id] = { own: times(own), heard: times(heard).filter((t) => t !== null) };
+    if (Object.keys(this.scan.reports).length === Object.keys(this.scan.plan.targets).length + 1) this.finishScan();
+  }
+
+  finishScan() {
+    const { killerId, plan, reports } = this.scan;
+    this.scan = null;
+    const killer = this.players.get(killerId);
+    if (this.phase !== 'playing' || !killer?.alive) return;
+    const { [killerId]: heard, ...others } = reports;
+    const distances = heard ? measureDistances(plan, heard, others) : new Map();
+    const targets = this.killTargets(killer)
+      .filter((p) => distances.get(p.id) <= this.settings.killRangeM)
+      .map((p) => ({ id: p.id, name: p.name, meters: Math.round(distances.get(p.id) * 10) / 10 }))
+      .sort((a, b) => a.meters - b.meters);
+    killer.scanResult = {
+      targets,
+      until: targets.length ? this.now() + KILL_WINDOW_MS : null,
+      deaf: !heard?.own.some((time) => time !== null), // their phone can't even hear itself
+    };
+  }
+
+  /** Step 2: pick someone the scan found. They are dead at once, and only find out now. */
+  kill(id, targetId) {
+    this.requirePhase('playing');
+    const killer = this.requireReadyToKill(id);
+    const { targets = [], until = 0 } = killer.scanResult ?? {};
+    check(until && this.now() <= until + KILL_WINDOW_GRACE_MS, 'Too slow! Scan again');
+    const victim = this.players.get(targetId);
+    check(targets.some((t) => t.id === targetId) && victim?.alive, 'They got away. Scan again');
+    this.startKillCooldown(killer);
+    this.settleKill(victim, true);
+    killer.lastKill = { victimId: victim.id, name: victim.name, status: 'confirmed' };
+    this.checkWin();
+  }
+
+  startKillCooldown(killer) {
+    killer.killReadyAt = this.now() + this.settings.killCooldownSec * 1000;
+    killer.scanResult = null;
   }
 
   /** Living crewmates this imposter could claim to have tagged (ignoring cooldown). */
@@ -224,18 +311,17 @@ export class Room {
   }
 
   /**
-   * An imposter says they tagged someone. The victim's phone asks if it is true.
+   * The backup for when scanning fails: pick anyone by name.
+   * The imposter says they tagged them, and the victim's phone asks if it is true.
    * The cooldown starts now either way, so tapping random names doesn't pay off.
    */
-  kill(id, targetId) {
+  tag(id, targetId) {
     this.requirePhase('playing');
-    const killer = this.requirePlayer(id);
-    check(killer.alive && killer.role === 'imposter', "You can't do that");
-    check(this.now() >= killer.killReadyAt, 'Your kill is still cooling down');
+    const killer = this.requireReadyToKill(id);
     const victim = this.killTargets(killer).find((p) => p.id === targetId);
     check(victim, "You can't kill them right now");
     victim.taggedUntil = this.now() + CONFIRM_KILL_MS;
-    killer.killReadyAt = this.now() + this.settings.killCooldownSec * 1000;
+    this.startKillCooldown(killer);
     killer.lastKill = { victimId: victim.id, name: victim.name, status: 'waiting' };
   }
 
@@ -301,6 +387,7 @@ export class Room {
       p.knownDead = true;
     }
     this.phase = 'meeting';
+    this.scan = null;
     this.meeting = {
       stage: 'gather', // gather -> voting -> result
       callerName: caller.name,
@@ -387,6 +474,7 @@ export class Room {
 
   end(winner, reason) {
     this.phase = 'ended';
+    this.scan = null;
     this.meeting = null;
     this.result = { winner, reason };
   }
@@ -410,6 +498,16 @@ export class Room {
     if (this.meeting?.stage === 'voting' && this.now() >= this.meeting.endsAt) {
       this.finishVoting();
       changed = true;
+    }
+    if (this.scan && this.now() >= this.scan.endsAt) {
+      this.finishScan(); // a phone didn't answer, so go with what we have
+      changed = true;
+    }
+    for (const p of this.players.values()) {
+      if (p.scanResult?.until && this.now() > p.scanResult.until + KILL_WINDOW_GRACE_MS) {
+        p.scanResult = null;
+        changed = true;
+      }
     }
     if (this.phase === 'playing') {
       const expired = [...this.players.values()].filter((p) => p.taggedUntil && this.now() >= p.taggedUntil);
@@ -452,6 +550,7 @@ export class Room {
         id: p.id,
         name: p.name,
         connected: p.connected,
+        mic: p.mic,
         knownDead: ended ? !p.alive : p.knownDead,
         role: ended ? p.role : null,
       })),
@@ -470,6 +569,8 @@ export class Room {
             teammates: all.filter((p) => p !== me && p.role === 'imposter').map((p) => p.name),
             killReadyAt: me.killReadyAt,
             lastKill: me.lastKill && { name: me.lastKill.name, status: me.lastKill.status },
+            scanning: this.scan?.killerId === id,
+            scanResult: me.scanResult,
             targets: this.killTargets(me).map((p) => ({ id: p.id, name: p.name })),
           }
         : null,
@@ -497,6 +598,12 @@ export class Room {
     const player = this.requirePlayer(id);
     check(player.alive, "You can't do that while dead");
     return player;
+  }
+  requireReadyToKill(id) {
+    const killer = this.requirePlayer(id);
+    check(killer.alive && killer.role === 'imposter', "You can't do that");
+    check(this.now() >= killer.killReadyAt, 'Your kill is still cooling down');
+    return killer;
   }
   requireNotTagged(player) {
     check(!player.taggedUntil, 'First answer whether you were tagged');

@@ -6,19 +6,25 @@ A real-life hidden-role game for a group, like Among Us in the snow. Everyone is
 
 ## How to play
 
-1. One person creates a game. Everyone else scans the QR code or types the 4-letter code.
+1. One person creates a game. Everyone else scans the QR code or types the 4-letter code. Allow the microphone, turn the volume **all the way up**, and disconnect Bluetooth.
 2. The host picks the settings, edits the task list, and starts the game (4 to 20 players).
 3. Tap **My secret role** to see if you are a crewmate or an imposter. Hide your screen!
 4. **Crewmates** go to the 📍 spot shown for each task, do it for real, and mark it done. Nobody checks, so play fair! **Go fishing** is a minigame on your phone: cast, wait, and tap fast when a fish bites.
-5. **Imposters** tag someone by hand, then open **My secret role** and tap their name. Then the kill cooldown starts. Imposters also see a fake task list with locations, so they can pretend. It never moves the progress bar.
-6. If you are tagged, lie down right away and stay quiet, then check your phone. It asks if you were really tagged.
+5. **Imposters** get within 3 meters of someone, open **My secret role**, and tap **Kill someone close by**. After about 4 seconds of chirps, they see who is in range and have 5 seconds to pick someone. Then the kill cooldown starts. Imposters also see a fake task list with locations, so they can pretend. It never moves the progress bar.
+6. If your phone says you were killed, lie down right away and stay quiet.
 7. If you find a body, tap **Report a dead body**. Everyone meets up, talks, and votes on who to send out into the snow. This is the only way to start a meeting.
 
 Crewmates win by finishing every task or voting out all the imposters. Imposters win when there are as many of them as crewmates. Dead crewmates can still finish their tasks once their body has been found.
 
 ## How kills are checked
 
-After an imposter taps a name, that player's phone asks **"Were you just tagged?"** It never says who did it.
+When an imposter starts a kill, everyone's phone makes a few chirps too high for most people to hear. The time the sound takes shows how far away each phone is. The victim only finds out once they are killed. If the imposter takes longer than 5 seconds to pick, they have to scan again, but there is no cooldown for that.
+
+The host can change the kill range, and switch the chirp sound to **Near-silent**, which phones hear better but some people can hear too. Recordings are checked on your phone and never sent or saved. Keep the game open on your screen, or your phone can't chirp.
+
+### If the chirps don't work
+
+The imposter taps **Not working? Pick by name**, tags someone by hand, and picks any player. That player's phone asks **"Were you just tagged?"** It never says who did it.
 
 - **Yes:** they were killed.
 - **No:** the kill is cancelled, but the imposter still has to wait for the cooldown.
@@ -53,7 +59,7 @@ The game runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/
 ### Test by yourself
 
 - Add `?dev` to the address (http://localhost:3000/?dev) and each tab can be a different player.
-- Fill a lobby with fake players: `npm run bots -- CODE 5`. Bots always admit it when you tag them.
+- Fill a lobby with fake players: `npm run bots -- CODE 5`. Bots have no microphone, so pick them by name. They always admit it.
 - Check the rules: `npm test`
 
 ## Where things are
@@ -62,11 +68,15 @@ The game runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/
 | --- | --- |
 | `src/tasks.js` | The default tasks and where they are. **Start here!** |
 | `src/game.js` | All the rules: roles, kills, reports, voting, winning |
+| `src/ranging.js` | Plans the chirps, and turns what phones heard into distances |
 | `src/game-server.js` | Connects phones to one game, and saves it |
 | `src/worker.js` | The front door: QR codes, and finding the right game |
 | `public/app.js` | The phone screens |
 | `public/fishing.js` | The fishing minigame |
 | `public/connection.js` | Talks to the server, reconnects when signal drops |
+| `public/chirps.js` | Chirps and listens during a scan |
+| `public/dsp.js` | Makes chirps and finds them in a recording |
+| `public/audio.js`, `public/recorder.js` | Speaker and microphone |
 | `public/device.js` | Alarm sound, vibration, keeping the screen on |
 | `public/style.css` | Colors and layout |
 | `test/` | Tests |

@@ -13,7 +13,7 @@ function setup({ players = 6, start = true, ...settings } = {}) {
     room, host, players: joined,
     /** Tag someone, and have them admit it. */
     kill: (killer, victim) => {
-      room.kill(killer.id, victim.id);
+      room.tag(killer.id, victim.id);
       room.answerKill(victim.id, true);
     },
     wait: (sec) => { time += sec * 1000; },
@@ -21,7 +21,7 @@ function setup({ players = 6, start = true, ...settings } = {}) {
     findBody: () => {
       const crew = joined.filter((p) => p.role === 'crewmate');
       time += 300_000;
-      room.kill(joined.find((p) => p.role === 'imposter').id, crew.at(-1).id);
+      room.tag(joined.find((p) => p.role === 'imposter').id, crew.at(-1).id);
       room.answerKill(crew.at(-1).id, true);
       room.report(crew[0].id, crew.at(-1).id);
     },
@@ -55,20 +55,20 @@ test('kills respect the cooldown', () => {
 test('crewmates cannot kill, and imposters cannot kill each other', () => {
   const { room, imposters, crew, wait } = setup({ players: 8, imposters: 2 });
   wait(60);
-  assert.throws(() => room.kill(crew[0].id, crew[1].id));
-  assert.throws(() => room.kill(imposters[0].id, imposters[1].id), /can't kill them/);
+  assert.throws(() => room.tag(crew[0].id, crew[1].id));
+  assert.throws(() => room.tag(imposters[0].id, imposters[1].id), /can't kill them/);
 });
 
 test('saying no cancels the kill but keeps the cooldown', () => {
   const { room, imposters: [imp], crew, wait } = setup();
   wait(60);
-  room.kill(imp.id, crew[0].id);
+  room.tag(imp.id, crew[0].id);
   assert.equal(crew[0].alive, true);
   assert.equal(room.viewFor(imp.id).imposter.lastKill.status, 'waiting');
   room.answerKill(crew[0].id, false);
   assert.equal(crew[0].alive, true);
   assert.equal(room.viewFor(imp.id).imposter.lastKill.status, 'denied');
-  assert.throws(() => room.kill(imp.id, crew[1].id), /cooling down/);
+  assert.throws(() => room.tag(imp.id, crew[1].id), /cooling down/);
   assert.throws(() => room.answerKill(crew[1].id, true), /Nobody tagged you/);
   room.completeTask(crew[0].id, crew[0].tasks[0].id);
 });
@@ -76,7 +76,7 @@ test('saying no cancels the kill but keeps the cooldown', () => {
 test('not answering in time counts as dead', () => {
   const { room, imposters: [imp], crew, wait } = setup();
   wait(60);
-  room.kill(imp.id, crew[0].id);
+  room.tag(imp.id, crew[0].id);
   wait(19);
   assert.equal(room.tick(), false);
   assert.equal(crew[0].alive, true);
@@ -90,7 +90,7 @@ test('a tagged player must answer before doing anything, and is not told who did
   wait(60);
   const others = () => JSON.stringify(room.viewFor(crew[1].id));
   const before = others();
-  room.kill(imp.id, crew[0].id);
+  room.tag(imp.id, crew[0].id);
   assert.equal(others(), before, 'nobody else can tell');
   for (const action of [
     () => room.report(crew[0].id, crew[1].id),
@@ -105,9 +105,9 @@ test('a tagged player who has not answered can be reported, and dies when any me
   for (const reported of [0, 1]) {
     const { room, imposters, crew, wait } = setup({ players: 10, imposters: 2 });
     wait(60);
-    room.kill(imposters[0].id, crew[0].id);
+    room.tag(imposters[0].id, crew[0].id);
     room.answerKill(crew[0].id, true);
-    room.kill(imposters[1].id, crew[1].id); // no answer yet
+    room.tag(imposters[1].id, crew[1].id); // no answer yet
     room.report(crew[2].id, crew[reported].id);
     assert.equal(room.phase, 'meeting');
     assert.equal(crew[1].alive, false);
@@ -228,4 +228,94 @@ test('tasks have locations, on real and fake lists alike', () => {
   room.setTaskLocation(host.id, task.id, 'Attic');
   room.start(host.id);
   for (const p of players) assert.equal(room.viewFor(p.id).me.tasks[0].location, 'Attic');
+});
+
+/** Phone reports for a scan where each target is this many meters away. */
+function reportScan(room, metersById) {
+  const { id: scanId, killerId, plan } = room.scan;
+  const late = 0.05;
+  const targets = Object.keys(plan.targets);
+  const heardByKiller = [];
+  for (const id of targets) {
+    const travel = metersById[id] === undefined ? null : (metersById[id] - 0.1) / 343;
+    const own = plan.targets[id].map((t) => t + late);
+    if (travel !== null) heardByKiller.push(...own.map((t) => t + travel));
+    room.scanReport(id, { scanId, own, heard: travel === null ? [] : plan.hunter.map((t) => t + late + travel) });
+  }
+  room.scanReport(killerId, { scanId, own: plan.hunter.map((t) => t + late), heard: heardByKiller });
+}
+function setupScan(settings) {
+  const game = setup(settings);
+  for (const p of game.players) game.room.setMic(p.id, true);
+  game.wait(300);
+  return game;
+}
+
+test('a scan finds players in range, and killing one is instant', () => {
+  const { room, imposters: [imp], crew: [near, far, silent] } = setupScan({ killRangeM: 3 });
+  const before = JSON.stringify(room.viewFor(near.id));
+  room.startScan(imp.id);
+  assert.equal(room.viewFor(imp.id).imposter.scanning, true);
+  reportScan(room, { [near.id]: 1.5, [far.id]: 5 });
+  const { targets } = room.viewFor(imp.id).imposter.scanResult;
+  assert.deepEqual(targets, [{ id: near.id, name: near.name, meters: 1.5 }]);
+  assert.equal(JSON.stringify(room.viewFor(near.id)), before, 'the victim has no warning');
+  assert.throws(() => room.kill(imp.id, far.id), /got away/);
+  assert.throws(() => room.kill(imp.id, silent.id), /got away/);
+  room.kill(imp.id, near.id);
+  assert.equal(near.isBody, true);
+  assert.throws(() => room.startScan(imp.id), /cooling down/);
+});
+
+test('after 5 seconds the imposter has to scan again', () => {
+  const { room, imposters: [imp], crew: [victim], wait } = setupScan();
+  room.startScan(imp.id);
+  reportScan(room, { [victim.id]: 1 });
+  wait(6);
+  assert.throws(() => room.kill(imp.id, victim.id), /Too slow/);
+  room.tick();
+  assert.equal(room.viewFor(imp.id).imposter.scanResult, null);
+  room.startScan(imp.id); // no cooldown for missing
+  reportScan(room, { [victim.id]: 1 });
+  room.kill(imp.id, victim.id);
+  assert.equal(victim.alive, false);
+});
+
+test('a scan with nobody close says so, and can be repeated', () => {
+  const { room, imposters: [imp], crew: [victim] } = setupScan();
+  room.startScan(imp.id);
+  reportScan(room, { [victim.id]: 6 });
+  assert.deepEqual(room.viewFor(imp.id).imposter.scanResult, { targets: [], until: null, deaf: false });
+  room.startScan(imp.id);
+  for (const id of [...Object.keys(room.scan.plan.targets), imp.id]) room.scanReport(id, { scanId: room.scan.id });
+  assert.equal(room.viewFor(imp.id).imposter.scanResult.deaf, true, 'their own phone heard nothing');
+});
+
+test('a scan does not wait forever for a phone that never answers', () => {
+  const { room, imposters: [imp], wait } = setupScan();
+  room.startScan(imp.id);
+  wait(10);
+  assert.equal(room.tick(), true);
+  assert.equal(room.scan, null);
+  assert.deepEqual(room.viewFor(imp.id).imposter.scanResult.targets, []);
+});
+
+test('scan rules: imposters only, microphone on, one at a time, and meetings cancel it', () => {
+  const { room, imposters: [one, two], crew, wait } = setup({ players: 8, imposters: 2 });
+  wait(300);
+  assert.throws(() => room.startScan(one.id), /microphone/);
+  for (const p of [one, two, ...crew]) room.setMic(p.id, true);
+  room.setMic(crew[0].id, false);
+  assert.throws(() => room.startScan(crew[1].id), /can't do that/);
+  assert.throws(() => room.kill(one.id, crew[1].id), /Scan again/);
+  room.startScan(one.id);
+  assert.ok(!Object.hasOwn(room.scan.plan.targets, crew[0].id), 'no microphone, no chirps');
+  assert.ok(!Object.hasOwn(room.scan.plan.targets, two.id));
+  assert.equal(room.viewFor(two.id).imposter.scanning, false);
+  assert.throws(() => room.startScan(two.id), /busy/);
+  room.scanReport(crew[1].id, { scanId: 'old', own: 'junk' });
+  room.tag(two.id, crew[2].id); // the backup works during a scan
+  room.answerKill(crew[2].id, true);
+  room.report(crew[1].id, crew[2].id);
+  assert.equal(room.scan, null);
 });

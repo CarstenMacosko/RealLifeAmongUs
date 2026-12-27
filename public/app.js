@@ -1,6 +1,7 @@
 // The phone screens. The server sends us a "view" (see viewFor in game.js),
 // and render() draws the whole screen from it.
 import { Connection } from './connection.js';
+import * as chirps from './chirps.js';
 import * as device from './device.js';
 import { closeFishing, openFishing } from './fishing.js';
 
@@ -14,6 +15,7 @@ let clockOffset = 0; // server time minus this phone's time
 let sheet = null; // open overlay: null | 'secret' | 'report'
 let confirming = null; // the button waiting for a second tap
 let confirmTimer;
+let pickByName = false; // the imposter opened the backup way to kill
 const drafts = { name: storage.getItem('name') ?? '', code: params.get('room') ?? '', task: '', location: '' };
 
 // ---------- Helpers ----------
@@ -113,6 +115,7 @@ const hostName = () => view.players.find((p) => p.id === view.hostId)?.name ?? '
 // ---------- Joining ----------
 
 async function enter(attempt) {
+  turnOnMic(); // has to start from this tap
   const reply = await attempt;
   if (!reply.ok) return toast(reply.error);
   storage.setItem('session', JSON.stringify({ code: reply.code, token: reply.token }));
@@ -135,6 +138,7 @@ function onState(message) {
   clockOffset = message.now - Date.now();
 
   if (view.phase !== before?.phase) {
+    pickByName = false;
     sheet = null;
     confirming = null;
     if (view.phase === 'meeting' && before) device.meetingAlarm();
@@ -151,7 +155,9 @@ function onState(message) {
 
 const connection = new Connection(location.origin, {
   state: onState,
+  joined: () => { reportMic(); connection.syncClock(); },
   removed: forgetGame,
+  scan: async (orders) => act('scanReport', { scanId: orders.id, ...await chirps.answerScan(orders, orders.startsAt - connection.serverNow()) }),
   offline: () => toast('Lost connection. Reconnecting…'),
 });
 const savedSession = JSON.parse(storage.getItem('session') ?? 'null');
@@ -163,7 +169,39 @@ document.addEventListener('visibilitychange', () => {
   if (view) device.keepScreenOn();
 });
 window.addEventListener('online', () => connection.wake());
-document.addEventListener('click', device.unlockSound);
+document.addEventListener('click', () => {
+  device.unlockSound();
+  chirps.wake();
+  // After a reload the microphone needs a tap before it can start again.
+  if (view && chirps.wantedBefore() && chirps.status === 'off') turnOnMic();
+});
+
+// ---------- Microphone ----------
+
+// The server forgets this whenever we disconnect.
+function reportMic() {
+  connection.send('act', { type: 'mic', on: chirps.status === 'on' });
+}
+async function turnOnMic() {
+  const starting = chirps.turnOn();
+  render();
+  await starting;
+  reportMic();
+  render();
+}
+chirps.onChange(() => { reportMic(); render(); });
+
+function micCard() {
+  if (chirps.status === 'on') return h('p', { class: 'center dim' }, '🎤 Microphone is on. Keep your volume all the way up.');
+  const problem = {
+    blocked: 'Your microphone is blocked. Allow it for this site in your phone settings, then reload.',
+    failed: 'The microphone did not start. Try again, or reload the page.',
+  }[chirps.status];
+  return h('div', { class: 'card stack' },
+    h('p', {}, problem ?? 'Phones find out who is close by with chirps you can barely hear. Nothing is recorded or sent.'),
+    h('button', { class: 'primary', disabled: chirps.status === 'starting', onclick: turnOnMic },
+      chirps.status === 'starting' ? 'Starting…' : '🎤 Turn on the microphone'));
+}
 
 // ---------- Screens ----------
 
@@ -190,6 +228,7 @@ function homeScreen() {
 const SETTING_LABELS = {
   imposters: 'Imposters',
   killCooldownSec: 'Kill cooldown (sec)',
+  killRangeM: 'Kill range (meters)',
   tasksPerPlayer: 'Tasks each',
   votingSec: 'Voting time (sec)',
 };
@@ -217,16 +256,23 @@ function lobbyScreen() {
       h('div', { class: 'code' }, view.code),
       h('img', { class: 'qr', src: `/qr/${view.code}`, alt: 'QR code that opens this game' }),
       h('p', { class: 'center dim' }, 'Scan with your camera to join')),
+    micCard(),
     h('div', { class: 'card' },
       h('h2', {}, `Players (${players.length})`),
       players.map((p) => h('div', { class: 'row' },
         h('span', { class: 'grow' }, p.name, p.id === view.me.id ? ' (you)' : '', p.id === view.hostId ? ' 👑' : ''),
         !p.connected && h('span', { class: 'tag bad' }, 'offline'),
+        p.connected && h('span', { class: p.mic ? 'tag' : 'tag bad' }, p.mic ? '🎤 ✓' : 'no mic'),
         host && p.id !== view.me.id &&
           confirmButton(`kick-${p.id}`, 'Remove', { class: 'small' }, () => act('kick', { playerId: p.id }))))),
     h('div', { class: 'card' },
       h('h2', {}, 'Settings'),
       Object.keys(SETTING_LABELS).map(settingRow),
+      h('label', { class: 'row' },
+        h('span', { class: 'grow' }, 'Chirp sound'),
+        h('select', { disabled: !host, onchange: (e) => act('settings', { changes: { chirpSound: e.target.value } }) },
+          h('option', { value: 'silent', selected: settings.chirpSound === 'silent' }, 'Silent'),
+          h('option', { value: 'quiet', selected: settings.chirpSound === 'quiet' }, 'Near-silent, works better'))),
       h('label', { class: 'row' },
         h('span', { class: 'grow' }, "Reveal if a voted-out player was an imposter"),
         h('input', {
@@ -302,6 +348,7 @@ function playingScreen() {
         t.done ? '✅' : taskButton(t)))),
     me.alive && h('button', { class: 'danger big', onclick: () => { sheet = 'report'; render(); } }, '🧊 Report a dead body'),
     h('button', { onclick: () => { sheet = 'secret'; render(); } }, '🤫 My secret role'),
+    me.alive && micCard(),
     playerStatusCard(),
   ];
 }
@@ -333,6 +380,33 @@ function reportSheet() {
   ];
 }
 
+/** The normal way to kill: scan with chirps, then pick someone within 5 seconds. */
+function scanControls({ scanning, scanResult }) {
+  if (scanning) return h('p', { class: 'card center' }, 'Checking who is close… Keep your phone out.');
+  if (scanResult?.until && secondsLeft(scanResult.until) > 0) {
+    return [
+      h('div', { class: 'timer', 'data-until': scanResult.until }, clock(scanResult.until)),
+      scanResult.targets.map((t) =>
+        h('button', { class: 'kill big', onclick: () => act('kill', { playerId: t.id }) }, `🧊 Kill ${t.name} (${t.meters.toFixed(1)} m)`)),
+    ];
+  }
+  return [
+    scanResult && !scanResult.until && h('p', { class: 'card center' }, scanResult.deaf
+      ? 'Your phone could not hear its own chirp. Turn the volume all the way up, turn off Bluetooth, and try again.'
+      : `Nobody found within ${view.settings.killRangeM} m. Get closer and try again.`),
+    h('button', { class: 'kill big', onclick: () => act('scan') }, '🧊 Kill someone close by'),
+  ];
+}
+
+/** The backup: pick anybody, and the victim has to confirm it. */
+function pickByNameControls({ scanning, targets }) {
+  if (scanning) return null;
+  if (!pickByName) return h('button', { onclick: () => { pickByName = true; render(); } }, 'Not working? Pick by name');
+  return h('div', { class: 'card stack' },
+    h('p', { class: 'center' }, 'Tag someone by hand, then tap their name. Their phone asks if it is true.'),
+    targets.map((t) => confirmButton(`tag-${t.id}`, t.name, {}, () => { pickByName = false; act('tag', { playerId: t.id }); })));
+}
+
 function secretSheet() {
   const { me, imposter } = view;
   if (!imposter) {
@@ -358,9 +432,7 @@ function secretSheet() {
     me.alive && [
       cooling
         ? h('p', { class: 'center' }, 'Kill ready in ', h('strong', { 'data-until': imposter.killReadyAt }, clock(imposter.killReadyAt)))
-        : h('p', { class: 'center' }, 'Kill ready. Tag someone, then tap their name:'),
-      imposter.targets.map((t) =>
-        confirmButton(`kill-${t.id}`, `🧊 Kill ${t.name}`, { class: 'kill big', disabled: cooling }, () => act('kill', { playerId: t.id }))),
+        : [scanControls(imposter), pickByNameControls(imposter)],
     ],
     h('p', { class: 'center dim' }, 'Your task list is fake. Pretend to do it to blend in.'),
     closeButton(),

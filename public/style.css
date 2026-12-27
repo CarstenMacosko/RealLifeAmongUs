@@ -36,11 +36,12 @@ h1, p { text-wrap: balance; }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .row { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 4px 0; }
 .row > .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-button, input { font: inherit; color: inherit; border-radius: 14px; border: 1px solid var(--line); min-height: 48px; padding: 8px 14px; }
+button, input, select { font: inherit; color: inherit; border-radius: 14px; border: 1px solid var(--line); min-height: 48px; padding: 8px 14px; }
 button { font-family: var(--round); background: #2b4d80; font-weight: 700; cursor: pointer; touch-action: manipulation; }
 button:disabled { opacity: .5; cursor: default; }
-button:focus-visible, input:focus-visible { outline: 3px solid var(--ice); outline-offset: 2px; }
-input { background: #091529; width: 100%; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--ice); outline-offset: 2px; }
+input, select { background: #091529; width: 100%; }
+.row select { width: auto; max-width: 60%; }
 button.primary { background: var(--ice); color: #06263c; border: 0; }
 button.danger { background: var(--danger); color: #3a0508; border: 0; }
 button.kill { background: var(--imposter); color: #21123f; border: 0; }

@@ -13,7 +13,7 @@ let clockOffset = 0; // server time minus this phone's time
 let sheet = null; // open overlay: null | 'secret' | 'report'
 let confirming = null; // the button waiting for a second tap
 let confirmTimer;
-const drafts = { name: storage.getItem('name') ?? '', code: params.get('room') ?? '', task: '' };
+const drafts = { name: storage.getItem('name') ?? '', code: params.get('room') ?? '', task: '', location: '' };
 
 // ---------- Helpers ----------
 
@@ -73,6 +73,28 @@ function confirmButton(key, label, props, onConfirm) {
 /** An input that keeps its text when the screen is redrawn. */
 const draftInput = (key, props) =>
   h('input', { id: `draft-${key}`, value: drafts[key], oninput: (e) => { drafts[key] = e.target.value; }, ...props });
+
+/** The host types here to say where a task is. It saves when they leave the box. */
+function locationInput(task) {
+  const key = `location-${task.id}`;
+  return draftInput(key, {
+    value: drafts[key] ?? task.location ?? '', maxLength: 30, placeholder: 'Where?', ariaLabel: `Location of ${task.name}`, autocomplete: 'off',
+    onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
+    onblur: async () => {
+      if (redrawing) return; // they are still typing
+      const location = drafts[key];
+      if (location === undefined) return; // nothing was typed
+      await act('setTaskLocation', { taskId: task.id, location });
+      if (drafts[key] === location) delete drafts[key]; // show what the server saved
+      render();
+    },
+  });
+}
+
+const taskText = (task) => [
+  h('span', { class: task.done ? 'done' : '' }, task.name),
+  task.location && h('span', { class: 'place' }, `📍 ${task.location}`),
+];
 
 const isHost = () => view.hostId === view.me.id;
 const hostName = () => view.players.find((p) => p.id === view.hostId)?.name ?? 'the host';
@@ -202,17 +224,22 @@ function lobbyScreen() {
     h('div', { class: 'card' },
       h('h2', {}, `Task pool (${view.taskPool.length})`),
       view.taskPool.map((t) => h('div', { class: 'row' },
-        h('span', { class: 'grow' }, t.name),
+        h('div', { class: 'grow' }, host ? [t.name, locationInput(t)] : taskText(t)),
         host && h('button', { class: 'small', ariaLabel: `Remove task: ${t.name}`, onclick: () => act('removeTask', { taskId: t.id }) }, '✕'))),
       host && h('form', {
-        class: 'row',
+        class: 'stack new-task',
         onsubmit: async (e) => {
           e.preventDefault();
-          if (await act('addTask', { name: drafts.task })) { drafts.task = ''; render(); }
+          if (await act('addTask', { name: drafts.task, location: drafts.location })) {
+            drafts.task = '';
+            drafts.location = '';
+            render();
+          }
         },
       },
-        draftInput('task', { class: 'grow', maxLength: 80, placeholder: 'Add a task', ariaLabel: 'New task', autocomplete: 'off' }),
-        h('button', { type: 'submit' }, 'Add'))),
+        draftInput('task', { maxLength: 80, placeholder: 'New task', ariaLabel: 'New task', autocomplete: 'off' }),
+        draftInput('location', { maxLength: 30, placeholder: 'Where?', ariaLabel: 'New task location', autocomplete: 'off' }),
+        h('button', { type: 'submit' }, 'Add task'))),
     host
       ? h('button', { class: 'primary big', disabled: players.length < view.minPlayers, onclick: () => act('start') },
           players.length < view.minPlayers ? `Need ${view.minPlayers - players.length} more to start` : 'Start game')
@@ -259,7 +286,7 @@ function playingScreen() {
     h('div', { class: 'card' },
       h('h2', {}, 'Your tasks'),
       me.tasks.map((t) => h('div', { class: 'row' },
-        h('span', { class: t.done ? 'grow done' : 'grow' }, t.name),
+        h('div', { class: 'grow' }, taskText(t)),
         t.done ? '✅' : confirmButton(`task-${t.id}`, 'Done', { class: 'small' }, () => act('completeTask', { taskId: t.id }))))),
     me.alive && h('button', { class: 'danger big', onclick: () => { sheet = 'report'; render(); } }, '🧊 Report a dead body'),
     me.alive && me.emergenciesLeft > 0 &&
@@ -403,6 +430,7 @@ const SCREENS = { lobby: lobbyScreen, playing: playingScreen, meeting: meetingSc
 // Redrawing between finger down and finger up would lose the tap, so wait.
 let touching = false;
 let renderWaiting = false;
+let redrawing = false; // replacing a focused input makes it report a blur
 document.addEventListener('pointerdown', () => { touching = true; });
 for (const event of ['pointerup', 'pointercancel']) {
   document.addEventListener(event, () => setTimeout(() => {
@@ -425,7 +453,9 @@ function render() {
     const content = sheet === 'secret' ? secretSheet() : reportSheet();
     screen.push(h('div', { class: 'sheet' }, h('div', {}, content)));
   }
+  redrawing = true;
   app.replaceChildren(...screen.flat(Infinity).filter(Boolean));
+  redrawing = false;
   document.body.classList.toggle('is-body', Boolean(view?.me.isBody));
 
   const sheetEl = document.querySelector('.sheet');

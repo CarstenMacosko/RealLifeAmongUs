@@ -202,3 +202,16 @@ test('a saved game loads back exactly, with everyone offline', () => {
   for (const p of room.players.values()) loaded.reconnect(p.token);
   for (const id of room.players.keys()) assert.deepEqual(loaded.viewFor(id), room.viewFor(id));
 });
+
+test('tasks have locations, on real and fake lists alike', () => {
+  const { room, host, players } = setup({ start: false, tasksPerPlayer: 10 });
+  room.addTask(host.id, 'Shovel', '  Front   porch ');
+  const task = room.taskPool.at(-1);
+  assert.equal(task.location, 'Front porch');
+  assert.throws(() => room.setTaskLocation(players[1].id, task.id, 'Attic'), /Only the host/);
+  assert.throws(() => room.setTaskLocation(host.id, 'nope', 'Attic'), /removed/);
+  for (const t of [...room.taskPool].slice(0, -1)) room.removeTask(host.id, t.id);
+  room.setTaskLocation(host.id, task.id, 'Attic');
+  room.start(host.id);
+  for (const p of players) assert.equal(room.viewFor(p.id).me.tasks[0].location, 'Attic');
+});

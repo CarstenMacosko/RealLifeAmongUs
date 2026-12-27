@@ -10,7 +10,8 @@ const MAX_MESSAGE_LENGTH = 4000;
 // What phones can do. To add an action, write a method in game.js and list it here.
 const ACTIONS = {
   settings: (room, id, d) => room.updateSettings(id, d.changes),
-  addTask: (room, id, d) => room.addTask(id, d.name),
+  addTask: (room, id, d) => room.addTask(id, d.name, d.location),
+  setTaskLocation: (room, id, d) => room.setTaskLocation(id, d.taskId, d.location),
   removeTask: (room, id, d) => room.removeTask(id, d.taskId),
   kick: (room, id, d) => room.kick(id, d.playerId),
   start: (room, id) => room.start(id),

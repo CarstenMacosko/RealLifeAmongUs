@@ -49,7 +49,7 @@ export class Room {
     this.hostId = null;
     this.settings = { revealEjectedRole: true };
     for (const [key, [initial]] of Object.entries(SETTING_LIMITS)) this.settings[key] = initial;
-    this.taskPool = DEFAULT_TASKS.map((name) => ({ id: randomUUID(), name }));
+    this.taskPool = DEFAULT_TASKS.map((task) => ({ id: randomUUID(), ...task }));
     this.meeting = null;
     this.result = null;
   }
@@ -157,13 +157,21 @@ export class Room {
     }
   }
 
-  addTask(id, rawName) {
+  addTask(id, rawName, rawLocation) {
     this.requireHost(id);
     this.requirePhase('lobby');
     const name = cleanText(rawName, 80);
     check(name, 'Describe the task first');
     check(this.taskPool.length < 60, 'That is plenty of tasks');
-    this.taskPool.push({ id: randomUUID(), name });
+    this.taskPool.push({ id: randomUUID(), name, location: cleanText(rawLocation, 30) });
+  }
+
+  setTaskLocation(id, taskId, rawLocation) {
+    this.requireHost(id);
+    this.requirePhase('lobby');
+    const task = this.taskPool.find((t) => t.id === taskId);
+    check(task, 'That task was removed');
+    task.location = cleanText(rawLocation, 30);
   }
 
   removeTask(id, taskId) {

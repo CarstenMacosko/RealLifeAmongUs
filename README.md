@@ -9,8 +9,8 @@ A real-life hidden-role game for a group, like Among Us in the snow. Everyone is
 1. One person creates a game. Everyone else scans the QR code or types the 4-letter code.
 2. The host picks the settings, edits the task list, and starts the game (4 to 20 players).
 3. Tap **My secret role** to see if you are a crewmate or an imposter. Hide your screen!
-4. **Crewmates** do their real-life tasks and mark them done.
-5. **Imposters** tag someone by hand, then open **My secret role** and tap their name. Then the kill cooldown starts.
+4. **Crewmates** go to the 📍 spot shown for each task, do it for real, and mark it done. Nobody checks, so play fair!
+5. **Imposters** tag someone by hand, then open **My secret role** and tap their name. Then the kill cooldown starts. Imposters also see a fake task list with locations, so they can pretend. It never moves the progress bar.
 6. If you are tagged, lie down right away and stay quiet, then check your phone. It asks if you were really tagged.
 7. If you find a body, tap **Report a dead body**. Everyone meets up, talks, and votes on who to send out into the snow.
 
@@ -60,7 +60,7 @@ The game runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/
 
 | File | What it does |
 | --- | --- |
-| `src/tasks.js` | The default task list. **Start here!** |
+| `src/tasks.js` | The default tasks and where they are. **Start here!** |
 | `src/game.js` | All the rules: roles, kills, reports, voting, winning |
 | `src/game-server.js` | Connects phones to one game, and saves it |
 | `src/worker.js` | The front door: QR codes, and finding the right game |
@@ -90,6 +90,5 @@ Then open a pull request on GitHub so the other person can look before it is mer
 ## Ideas for later
 
 - Sabotages (lights out, reactor meltdown)
-- QR codes at task stations, so you have to really be there
 - Special roles like sheriff or doctor
 - Player colors

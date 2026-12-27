@@ -1,5 +1,9 @@
-// All the game rules live here. This file knows nothing about networking, so
-// it is easy to test: call methods on a Room, then look at room.viewFor(id).
+// All the game rules live here. On screen, players get "frozen". In the code
+// that is called a kill, and a frozen player nobody has found yet is a body.
+// The two roles are 'yeti' and 'snow'.
+//
+// This file knows nothing about networking, so it is easy to test: call
+// methods on a Room, then look at room.viewFor(id).
 import { DEFAULT_TASKS } from './tasks.js';
 
 const randomUUID = () => crypto.randomUUID();
@@ -12,7 +16,7 @@ const HOST_TIMEOUT_MS = 20_000;
 
 // Numeric settings: [default, min, max]
 export const SETTING_LIMITS = {
-  imposters: [1, 1, 5],
+  yetis: [1, 1, 5],
   killCooldownSec: [45, 5, 300],
   tasksPerPlayer: [4, 1, 10],
   votingSec: [120, 15, 600],
@@ -95,8 +99,8 @@ export class Room {
       knownDead: false, // everybody knows they are dead
       tasks: [],
       killReadyAt: 0,
-      taggedUntil: null, // an imposter says they killed us, and we have until then to answer
-      lastKill: null, // imposters only: { victimId, name, status: 'waiting' | 'confirmed' | 'denied' }
+      taggedUntil: null, // a yeti says they killed us, and we have until then to answer
+      lastKill: null, // yetis only: { victimId, name, status: 'waiting' | 'confirmed' | 'denied' }
       reportReadyAt: 0,
       emergenciesLeft: 0,
     };
@@ -179,14 +183,14 @@ export class Room {
     this.requirePhase('lobby');
     const players = [...this.players.values()];
     check(players.length >= MIN_PLAYERS, `You need at least ${MIN_PLAYERS} players`);
-    check(this.settings.imposters < players.length / 2, 'Too many imposters for this many players');
+    check(this.settings.yetis < players.length / 2, 'Too many yetis for this many players');
     check(this.taskPool.length > 0, 'Add at least one task');
 
-    const imposters = new Set(shuffle(players).slice(0, this.settings.imposters));
+    const yetis = new Set(shuffle(players).slice(0, this.settings.yetis));
     for (const player of players) {
       Object.assign(player, this.freshStats(), {
-        role: imposters.has(player) ? 'imposter' : 'crewmate',
-        // Imposters get a list too. Theirs is fake, and does not move the bar.
+        role: yetis.has(player) ? 'yeti' : 'snow',
+        // Yetis get a list too. Theirs is fake, and does not move the bar.
         tasks: shuffle(this.taskPool)
           .slice(0, this.settings.tasksPerPlayer)
           .map((t) => ({ ...t, done: false })),
@@ -208,23 +212,23 @@ export class Room {
     }
   }
 
-  /** Living crewmates this imposter could claim to have tagged (ignoring cooldown). */
+  /** Living Snows this yeti could claim to have tagged (ignoring cooldown). */
   killTargets(killer) {
-    if (this.phase !== 'playing' || killer.role !== 'imposter' || !killer.alive) return [];
-    return [...this.players.values()].filter((p) => p.alive && p.role === 'crewmate' && !p.taggedUntil);
+    if (this.phase !== 'playing' || killer.role !== 'yeti' || !killer.alive) return [];
+    return [...this.players.values()].filter((p) => p.alive && p.role === 'snow' && !p.taggedUntil);
   }
 
   /**
-   * An imposter says they tagged someone. The victim's phone asks if it is true.
+   * A yeti says they tagged someone. The victim's phone asks if it is true.
    * The cooldown starts now either way, so tapping random names doesn't pay off.
    */
   kill(id, targetId) {
     this.requirePhase('playing');
     const killer = this.requirePlayer(id);
-    check(killer.alive && killer.role === 'imposter', "You can't do that");
-    check(this.now() >= killer.killReadyAt, 'Your kill is still cooling down');
+    check(killer.alive && killer.role === 'yeti', "You can't do that");
+    check(this.now() >= killer.killReadyAt, 'Your freeze is still cooling down');
     const victim = this.killTargets(killer).find((p) => p.id === targetId);
-    check(victim, "You can't kill them right now");
+    check(victim, "You can't freeze them right now");
     victim.taggedUntil = this.now() + CONFIRM_KILL_MS;
     killer.killReadyAt = this.now() + this.settings.killCooldownSec * 1000;
     killer.lastKill = { victimId: victim.id, name: victim.name, status: 'waiting' };
@@ -255,7 +259,7 @@ export class Room {
   completeTask(id, taskId) {
     this.requirePhase('playing');
     const player = this.requirePlayer(id);
-    check(!player.isBody, 'You are a body! Stay still until someone finds you');
+    check(!player.isBody, 'You are frozen! Stay still until someone finds you');
     this.requireNotTagged(player);
     const task = player.tasks.find((t) => t.id === taskId);
     check(task, 'That is not one of your tasks');
@@ -275,7 +279,7 @@ export class Room {
     if (!body?.isBody && !body?.taggedUntil) {
       // The penalty stops people from guessing names to find out who is dead.
       caller.reportReadyAt = this.now() + FALSE_REPORT_COOLDOWN_MS;
-      throw new GameError('That player is not a body. You can report again in 30 seconds');
+      throw new GameError('That player is not frozen. You can report again in 30 seconds');
     }
     this.beginMeeting(caller, body);
   }
@@ -352,7 +356,7 @@ export class Room {
     this.meeting.endsAt = null;
     this.meeting.outcome = {
       ejectedName: ejected?.name ?? null,
-      wasImposter: ejected && this.settings.revealEjectedRole ? ejected.role === 'imposter' : null,
+      wasYeti: ejected && this.settings.revealEjectedRole ? ejected.role === 'yeti' : null,
       tied,
       tally: ranked.map(([target, votes]) => ({
         name: target === 'skip' ? 'Skip' : this.players.get(target).name,
@@ -371,18 +375,18 @@ export class Room {
   // ---------- Winning ----------
 
   taskProgress() {
-    const tasks = [...this.players.values()].filter((p) => p.role === 'crewmate').flatMap((p) => p.tasks);
+    const tasks = [...this.players.values()].filter((p) => p.role === 'snow').flatMap((p) => p.tasks);
     return { done: tasks.filter((t) => t.done).length, total: tasks.length };
   }
 
   checkWin() {
     const alive = [...this.players.values()].filter((p) => p.alive);
-    const imposters = alive.filter((p) => p.role === 'imposter').length;
-    const crew = alive.length - imposters;
+    const yetis = alive.filter((p) => p.role === 'yeti').length;
+    const crew = alive.length - yetis;
     const { done, total } = this.taskProgress();
-    if (imposters === 0) this.end('crewmates', 'Every imposter is gone');
-    else if (imposters >= crew) this.end('imposters', 'The imposters took over');
-    else if (total > 0 && done === total) this.end('crewmates', 'Every task is finished');
+    if (yetis === 0) this.end('snows', 'Every yeti was caught');
+    else if (yetis >= crew) this.end('yetis', 'The yetis froze the family');
+    else if (total > 0 && done === total) this.end('snows', 'Every task got done');
   }
 
   end(winner, reason) {
@@ -435,7 +439,7 @@ export class Room {
   viewFor(id) {
     const me = this.requirePlayer(id);
     const ended = this.phase === 'ended';
-    const isImposter = me.role === 'imposter';
+    const isYeti = me.role === 'yeti';
     const all = [...this.players.values()];
     const { meeting } = this;
     return {
@@ -466,9 +470,9 @@ export class Room {
         emergenciesLeft: me.emergenciesLeft,
         reportReadyAt: me.reportReadyAt,
       },
-      imposter: isImposter
+      yeti: isYeti
         ? {
-            teammates: all.filter((p) => p !== me && p.role === 'imposter').map((p) => p.name),
+            teammates: all.filter((p) => p !== me && p.role === 'yeti').map((p) => p.name),
             killReadyAt: me.killReadyAt,
             lastKill: me.lastKill && { name: me.lastKill.name, status: me.lastKill.status },
             targets: this.killTargets(me).map((p) => ({ id: p.id, name: p.name })),
@@ -496,7 +500,7 @@ export class Room {
   }
   requireAlive(id) {
     const player = this.requirePlayer(id);
-    check(player.alive, "You can't do that while dead");
+    check(player.alive, "You can't do that while frozen");
     return player;
   }
   requireNotTagged(player) {

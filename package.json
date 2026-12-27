@@ -1,7 +1,7 @@
 {
   "name": "real-life-among-us",
   "version": "0.1.0",
-  "description": "Among Us in real life, played on your phones",
+  "description": "Snow One Is Safe: a snowy hidden-role game played in real life, on your phones",
   "private": true,
   "type": "module",
   "engines": {

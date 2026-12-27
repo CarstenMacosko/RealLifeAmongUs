@@ -134,7 +134,10 @@ document.addEventListener('click', device.unlockSound);
 
 function homeScreen() {
   return [
-    h('h1', {}, '🚀 Real Life Among Us'),
+    h('div', { class: 'logo' },
+      h('div', { class: 'emoji' }, '☃️'),
+      h('h1', {}, 'Snow One Is Safe'),
+      h('p', {}, 'Somebody in the Snow family is a yeti in disguise')),
     h('form', {
       class: 'card stack',
       onsubmit: (e) => { e.preventDefault(); enter(connection.join(drafts.code, drafts.name)); },
@@ -150,8 +153,8 @@ function homeScreen() {
 }
 
 const SETTING_LABELS = {
-  imposters: 'Imposters',
-  killCooldownSec: 'Kill cooldown (sec)',
+  yetis: 'Yetis',
+  killCooldownSec: 'Freeze cooldown (sec)',
   tasksPerPlayer: 'Tasks each',
   votingSec: 'Voting time (sec)',
   emergencyMeetings: 'Emergency meetings each',
@@ -191,7 +194,7 @@ function lobbyScreen() {
       h('h2', {}, 'Settings'),
       Object.keys(SETTING_LABELS).map(settingRow),
       h('label', { class: 'row' },
-        h('span', { class: 'grow' }, "Reveal an ejected player's role"),
+        h('span', { class: 'grow' }, "Reveal who was a yeti after a vote"),
         h('input', {
           type: 'checkbox', style: 'width:24px;min-height:24px', disabled: !host, checked: settings.revealEjectedRole,
           onchange: (e) => act('settings', { changes: { revealEjectedRole: e.target.checked } }),
@@ -223,11 +226,11 @@ const leaveButton = () => confirmButton('leave', 'Leave game', {}, () => act('le
 function progressCard() {
   const { done, total } = view.progress;
   return h('div', { class: 'card stack' },
-    h('div', { class: 'row' }, h('strong', { class: 'grow' }, 'Crew tasks'), h('span', {}, `${done} / ${total}`)),
+    h('div', { class: 'row' }, h('strong', { class: 'grow' }, 'Snow family tasks'), h('span', {}, `${done} / ${total}`)),
     h('div', { class: 'bar' }, h('div', { style: `width:${total ? (100 * done) / total : 0}%` })));
 }
 
-// Imposters and crewmates see the same main screen, so a glance at someone's
+// Yetis and Snows see the same main screen, so a glance at someone's
 // phone gives nothing away. Everything secret is behind "My secret role".
 function playingScreen() {
   const { me } = view;
@@ -235,31 +238,31 @@ function playingScreen() {
     return [h('div', { class: 'full' },
       h('h1', {}, 'Were you just tagged?'),
       h('div', { class: 'timer', 'data-until': me.taggedUntil }, clock(me.taggedUntil)),
-      h('p', {}, 'If an imposter tagged you, lie down now and stay quiet.'),
-      h('button', { class: 'danger big', onclick: () => act('answerKill', { wasTagged: true }) }, 'Yes, I am dead'),
+      h('p', {}, 'If a yeti tagged you, you are freezing! Lie down now and stay quiet.'),
+      h('button', { class: 'danger big', onclick: () => act('answerKill', { wasTagged: true }) }, '🥶 Yes, I am frozen'),
       confirmButton('not-tagged', 'No, nobody tagged me', { class: 'big' }, () => act('answerKill', { wasTagged: false })),
-      h('p', { class: 'dim' }, 'If you do not answer in time, you are dead.'))];
+      h('p', { class: 'dim' }, 'If you do not answer in time, you freeze.'))];
   }
   if (me.isBody) {
     return [h('div', { class: 'full' },
-      h('div', { class: 'emoji' }, '💀'),
-      h('h1', {}, 'You were killed'),
+      h('div', { class: 'emoji' }, '🥶'),
+      h('h1', {}, 'You are frozen'),
       h('p', {}, 'Lie down right where you are and stay quiet.'),
-      h('p', { class: 'dim' }, 'Keep this page open. Your phone will buzz when a meeting starts.'))];
+      h('p', { class: 'dim' }, 'Keep this page open. An alarm will ring when a meeting starts.'))];
   }
   return [
-    !me.alive && h('p', { class: 'card center' }, me.role === 'crewmate'
-      ? '👻 You are a ghost. You can still finish your tasks, but no talking!'
-      : '👻 You are a ghost. No talking!'),
+    !me.alive && h('p', { class: 'card center' }, me.role === 'snow'
+      ? '👻 You are a snow ghost. You can still finish your tasks, but no talking!'
+      : '👻 You are a snow ghost. No talking!'),
     progressCard(),
     h('div', { class: 'card' },
       h('h2', {}, 'Your tasks'),
       me.tasks.map((t) => h('div', { class: 'row' },
         h('span', { class: t.done ? 'grow done' : 'grow' }, t.name),
         t.done ? '✅' : confirmButton(`task-${t.id}`, 'Done', { class: 'small' }, () => act('completeTask', { taskId: t.id }))))),
-    me.alive && h('button', { class: 'danger big', onclick: () => { sheet = 'report'; render(); } }, '📣 Report a body'),
+    me.alive && h('button', { class: 'danger big', onclick: () => { sheet = 'report'; render(); } }, '🧊 Report a frozen player'),
     me.alive && me.emergenciesLeft > 0 &&
-      confirmButton('emergency', `🚨 Emergency meeting (${me.emergenciesLeft} left)`, {}, () => act('emergency')),
+      confirmButton('emergency', `🔔 Emergency meeting (${me.emergenciesLeft} left)`, {}, () => act('emergency')),
     h('button', { onclick: () => { sheet = 'secret'; render(); } }, '🤫 My secret role'),
     playerStatusCard(),
   ];
@@ -283,8 +286,8 @@ function closeButton() {
 function reportSheet() {
   const cooling = secondsLeft(view.me.reportReadyAt);
   return [
-    h('h1', {}, 'Whose body is it?'),
-    h('p', { class: 'center dim' }, 'Only report a body you can see. A wrong report locks this for 30 seconds.'),
+    h('h1', {}, 'Who is frozen?'),
+    h('p', { class: 'center dim' }, 'Only report someone you can see lying down. A wrong report locks this for 30 seconds.'),
     cooling > 0 && h('p', { class: 'center' }, 'You can report again in ', h('span', { 'data-until': view.me.reportReadyAt }, clock(view.me.reportReadyAt))),
     view.players.filter((p) => !p.knownDead && p.id !== view.me.id).map((p) =>
       confirmButton(`report-${p.id}`, p.name, { class: 'big', disabled: cooling > 0 }, () => act('report', { playerId: p.id }))),
@@ -293,29 +296,29 @@ function reportSheet() {
 }
 
 function secretSheet() {
-  const { me, imposter } = view;
-  if (!imposter) {
+  const { me, yeti } = view;
+  if (!yeti) {
     return [
-      h('h1', { class: 'crewmate' }, 'You are a crewmate'),
-      h('p', { class: 'center' }, 'Finish your tasks and figure out who the imposters are.'),
+      h('h1', { class: 'snow' }, 'You are a Snow 🧣'),
+      h('p', { class: 'center' }, 'Finish your tasks and figure out who the yetis are.'),
       closeButton(),
     ];
   }
-  const cooling = secondsLeft(imposter.killReadyAt) > 0;
+  const cooling = secondsLeft(yeti.killReadyAt) > 0;
   return [
-    h('h1', { class: 'imposter' }, 'You are an imposter'),
-    h('p', { class: 'center dim' }, imposter.teammates.length ? `Your partners: ${imposter.teammates.join(', ')}` : 'You are on your own.'),
-    imposter.lastKill && h('p', { class: 'card center' }, {
-      waiting: `Waiting for ${imposter.lastKill.name} to confirm…`,
-      confirmed: `${imposter.lastKill.name} is dead`,
-      denied: `${imposter.lastKill.name} says nobody tagged them`,
-    }[imposter.lastKill.status]),
+    h('h1', { class: 'yeti' }, 'You are a yeti 👣'),
+    h('p', { class: 'center dim' }, yeti.teammates.length ? `Your fellow yetis: ${yeti.teammates.join(', ')}` : 'You are the only yeti.'),
+    yeti.lastKill && h('p', { class: 'card center' }, {
+      waiting: `Waiting for ${yeti.lastKill.name} to confirm…`,
+      confirmed: `${yeti.lastKill.name} is frozen`,
+      denied: `${yeti.lastKill.name} says nobody tagged them`,
+    }[yeti.lastKill.status]),
     me.alive && [
       cooling
-        ? h('p', { class: 'center' }, 'Kill ready in ', h('strong', { 'data-until': imposter.killReadyAt }, clock(imposter.killReadyAt)))
-        : h('p', { class: 'center' }, 'Kill ready. Tag someone, then tap their name:'),
-      imposter.targets.map((t) =>
-        confirmButton(`kill-${t.id}`, `🔪 ${t.name}`, { class: 'danger big', disabled: cooling }, () => act('kill', { playerId: t.id }))),
+        ? h('p', { class: 'center' }, 'Freeze ready in ', h('strong', { 'data-until': yeti.killReadyAt }, clock(yeti.killReadyAt)))
+        : h('p', { class: 'center' }, 'Freeze ready. Tag someone, then tap their name:'),
+      yeti.targets.map((t) =>
+        confirmButton(`kill-${t.id}`, `❄️ ${t.name}`, { class: 'freeze big', disabled: cooling }, () => act('kill', { playerId: t.id }))),
     ],
     h('p', { class: 'center dim' }, 'Your task list is fake. Pretend to do it to blend in.'),
     closeButton(),
@@ -324,17 +327,17 @@ function secretSheet() {
 
 function meetingScreen() {
   const { meeting, me } = view;
-  const heading = meeting.bodyName ? `${meeting.bodyName} is dead!` : 'Emergency meeting!';
+  const heading = meeting.bodyName ? `${meeting.bodyName} was frozen!` : 'Emergency meeting!';
   const others = meeting.deadNames.filter((n) => n !== meeting.bodyName);
   const intro = [
-    h('h1', {}, meeting.bodyName ? '📣 ' : '🚨 ', heading),
-    h('p', { class: 'center dim' }, meeting.bodyName ? `Reported by ${meeting.callerName}` : `Called by ${meeting.callerName}`),
-    others.length > 0 && h('p', { class: 'center' }, `Also found dead: ${others.join(', ')}`),
+    h('h1', {}, meeting.bodyName ? '🧊 ' : '🔔 ', heading),
+    h('p', { class: 'center dim' }, meeting.bodyName ? `Found by ${meeting.callerName}` : `Called by ${meeting.callerName}`),
+    others.length > 0 && h('p', { class: 'center' }, `Also found frozen: ${others.join(', ')}`),
   ];
 
   if (meeting.stage === 'gather') {
     return [...intro,
-      h('p', { class: 'card center' }, 'Everybody come together. If you were a body, you can get up now.'),
+      h('p', { class: 'card center' }, 'Everybody come together. If you were frozen, you can thaw out and get up now.'),
       isHost()
         ? h('button', { class: 'primary big', onclick: () => act('startVoting') }, 'Everyone is here, start voting')
         : h('p', { class: 'center dim' }, `${hostName()} starts the vote when everyone is here`)];
@@ -344,7 +347,7 @@ function meetingScreen() {
     const canVote = me.alive && !meeting.myVote;
     return [...intro,
       h('div', { class: 'timer', 'data-until': meeting.endsAt }, clock(meeting.endsAt)),
-      h('p', { class: 'center' }, !me.alive ? "Ghosts can't vote or talk" : canVote ? 'Who is the imposter?' : 'Vote locked in'),
+      h('p', { class: 'center' }, !me.alive ? "Snow ghosts can't vote or talk" : canVote ? 'Who is a yeti?' : 'Vote locked in'),
       view.players.filter((p) => !p.knownDead).map((p) =>
         confirmButton(`vote-${p.id}`,
           `${p.name}${meeting.votedIds.includes(p.id) ? ' (voted)' : ''}${meeting.myVote === p.id ? ' 👈' : ''}`,
@@ -355,8 +358,8 @@ function meetingScreen() {
   const { outcome } = meeting;
   return [
     h('div', { class: 'full' },
-      h('h1', {}, outcome.ejectedName ? `${outcome.ejectedName} was ejected` : 'Nobody was ejected'),
-      outcome.wasImposter !== null && h('p', {}, outcome.wasImposter ? 'They were an imposter.' : 'They were not an imposter.'),
+      h('h1', {}, outcome.ejectedName ? `${outcome.ejectedName} was sent out into the snow` : 'Nobody was sent out into the snow'),
+      outcome.wasYeti !== null && h('p', {}, outcome.wasYeti ? 'They were a yeti.' : 'They were not a yeti.'),
       outcome.tied && h('p', { class: 'dim' }, 'The vote was tied.')),
     h('div', { class: 'card' },
       h('h2', {}, 'Votes'),
@@ -370,17 +373,17 @@ function meetingScreen() {
 }
 
 function endedScreen() {
-  const won = view.result.winner === (view.me.role === 'imposter' ? 'imposters' : 'crewmates');
+  const won = view.result.winner === (view.me.role === 'yeti' ? 'yetis' : 'snows');
   return [
     h('div', { class: 'full' },
-      h('div', { class: 'emoji' }, won ? '🏆' : '😵'),
-      h('h1', { class: view.result.winner === 'imposters' ? 'imposter' : 'crewmate' },
-        view.result.winner === 'imposters' ? 'Imposters win' : 'Crewmates win'),
+      h('div', { class: 'emoji' }, won ? '🏆' : '⛄'),
+      h('h1', { class: view.result.winner === 'yetis' ? 'yeti' : 'snow' },
+        view.result.winner === 'yetis' ? 'The yetis win' : 'The Snows win'),
       h('p', {}, view.result.reason)),
     h('div', { class: 'card' },
       view.players.map((p) => h('div', { class: 'row' },
         h('span', { class: p.knownDead ? 'grow dead' : 'grow' }, p.name),
-        h('span', { class: p.role }, p.role)))),
+        h('span', { class: p.role }, p.role === 'yeti' ? 'Yeti' : 'Snow')))),
     isHost()
       ? h('button', { class: 'primary big', onclick: () => act('playAgain') }, 'Back to lobby')
       : h('p', { class: 'center dim' }, `Waiting for ${hostName()} to go back to the lobby`),
@@ -440,5 +443,16 @@ setInterval(() => {
   }
   if (finished) render(); // turns cooled-down buttons back on
 }, 250);
+
+// Falling snow. It lives outside #app, so redrawing never restarts it.
+const random = (min, max) => min + Math.random() * (max - min);
+document.getElementById('snow').append(...Array.from({ length: 28 }, () => {
+  const size = random(3, 8);
+  const seconds = random(9, 20);
+  return h('i', {
+    style: `left:${random(0, 100)}%;width:${size}px;height:${size}px;opacity:${random(0.25, 0.8)};`
+      + `--drift:${random(-60, 60)}px;animation-duration:${seconds}s;animation-delay:${-random(0, seconds)}s`,
+  });
+}));
 
 render();

@@ -24,9 +24,9 @@ export function meetingAlarm() {
     const at = audio.currentTime + i * 0.35;
     const osc = audio.createOscillator();
     const gain = audio.createGain();
-    osc.type = 'square';
-    osc.frequency.value = i % 2 ? 660 : 880;
-    gain.gain.setValueAtTime(0.25, at);
+    osc.type = 'triangle'; // rings a bit like sleigh bells
+    osc.frequency.value = i % 2 ? 1320 : 1760;
+    gain.gain.setValueAtTime(0.6, at);
     gain.gain.exponentialRampToValueAtTime(0.001, at + 0.33);
     osc.connect(gain).connect(audio.destination);
     osc.start(at);
@@ -34,5 +34,5 @@ export function meetingAlarm() {
   }
 }
 
-/** No sound here: a noise would give the imposter away. (iPhones can't vibrate from a website.) */
+/** No sound here: a noise would give the yeti away. (iPhones can't vibrate from a website.) */
 export const quietBuzz = () => navigator.vibrate?.([800]);

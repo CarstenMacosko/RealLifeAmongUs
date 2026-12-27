@@ -73,7 +73,7 @@ test('create, join, start, reconnect, and leave', async () => {
 });
 
 test('serves the page and a QR code', async () => {
-  assert.match(await (await fetch(url)).text(), /Real Life Among Us/);
+  assert.match(await (await fetch(url)).text(), /Snow One Is Safe/);
   const qr = await fetch(`${url}/qr/ABCD`);
   assert.match(await qr.text(), /<svg/);
   assert.equal((await fetch(`${url}/qr/not-a-code`)).status, 404);

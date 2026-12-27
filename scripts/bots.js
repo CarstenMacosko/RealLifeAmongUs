@@ -17,10 +17,11 @@ for (let i = 1; i <= Number(count); i++) {
   });
   connection.join(code, `Bot ${i}`).then((reply) => console.log(`Bot ${i}:`, reply.ok ? 'joined' : reply.error));
 
-  // Every few seconds: do a task, or vote. Bots never kill or report.
+  // Every few seconds: do a task, answer a kill, or vote. Bots never kill or report.
   setInterval(() => {
     const act = (type, data) => connection.send('act', { type, ...data });
-    if (view?.phase === 'playing' && !view.me.isBody && Math.random() < 0.15) {
+    if (view?.me.taggedUntil) act('answerKill', { wasTagged: true });
+    else if (view?.phase === 'playing' && !view.me.isBody && Math.random() < 0.15) {
       const task = view.me.tasks.find((t) => !t.done);
       if (task) act('completeTask', { taskId: task.id });
     }

@@ -1,49 +1,4 @@
-// Phone features: location, sound, vibration, and keeping the screen on.
-
-let watchId = null;
-let lastFix = null;
-let lastSent = 0;
-export let gpsStatus = 'off'; // off | waiting | ok | denied | insecure
-export const gpsAccuracy = () => lastFix?.accuracy ?? null;
-
-/** Start sending locations. Calls send(position) now and then while GPS works. */
-export function startGps(send, onChange) {
-  if (watchId !== null || gpsStatus === 'denied') return;
-  const set = (status) => {
-    if (gpsStatus === status) return;
-    gpsStatus = status;
-    onChange();
-  };
-  // Phones only share location with https:// pages (or localhost).
-  if (!window.isSecureContext || !navigator.geolocation) return set('insecure');
-  set('waiting');
-  watchId = navigator.geolocation.watchPosition(
-    ({ coords }) => {
-      lastFix = { lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy };
-      set('ok');
-      if (Date.now() - lastSent < 1000) return; // once a second is plenty
-      lastSent = Date.now();
-      send(lastFix);
-    },
-    (err) => {
-      if (err.code !== err.PERMISSION_DENIED) return; // brief signal loss, keep watching
-      stopGps();
-      set('denied');
-    },
-    { enableHighAccuracy: true, maximumAge: 1000 },
-  );
-  // Phones may stay quiet while you stand still, so repeat the last location.
-  heartbeat = setInterval(() => lastFix && send(lastFix), 10_000);
-}
-let heartbeat;
-
-export function stopGps() {
-  if (watchId !== null) navigator.geolocation.clearWatch(watchId);
-  clearInterval(heartbeat);
-  watchId = null;
-  lastFix = null;
-  gpsStatus = 'off';
-}
+// Phone features: sound, vibration, and keeping the screen on.
 
 let wakeLock = null;
 export async function keepScreenOn() {
@@ -79,5 +34,5 @@ export function meetingAlarm() {
   }
 }
 
-/** No sound here: a noise would give the imposter away. */
-export const deathBuzz = () => navigator.vibrate?.([800]);
+/** No sound here: a noise would give the imposter away. (iPhones can't vibrate from a website.) */
+export const quietBuzz = () => navigator.vibrate?.([800]);

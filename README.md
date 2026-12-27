@@ -10,20 +10,21 @@ Among Us, but you run around for real. Everyone joins from their phone's browser
 2. The host picks the settings, edits the task list, and starts the game (4 to 20 players).
 3. Tap **My secret role** to see if you are a crewmate or an imposter. Hide your screen!
 4. **Crewmates** do their real-life tasks and mark them done.
-5. **Imposters** get close to someone, open **My secret role**, and tap their name. Then the kill cooldown starts.
-6. If you are killed, your phone tells you. Lie down where you are and stay quiet.
+5. **Imposters** tag someone by hand, then open **My secret role** and tap their name. Then the kill cooldown starts.
+6. If you are tagged, lie down right away and stay quiet, then check your phone. It asks if you were really tagged.
 7. Anyone alive who finds a body taps **Report a body**. Everyone meets up, talks, and votes.
 
 Crewmates win by finishing every task or voting out all the imposters. Imposters win when there are as many of them as crewmates. Ghosts can finish their tasks once their body has been found.
 
-## Two ways to kill
+## How kills are checked
 
-| Mode | How it works | Best for |
-| --- | --- | --- |
-| **GPS range** | The server only allows a kill if the two phones are close enough | Big outdoor areas |
-| **Tag by hand** | The imposter touches the victim, then taps their name (honor system) | Indoors |
+After an imposter taps a name, that player's phone asks **"Were you just tagged?"** It never says who did it.
 
-Phone GPS is often off by 5 to 10 meters outside and much more inside. It also can't tell which floor or room you are in. Try it where you plan to play, and change the kill range if you need to.
+- **Yes:** they are dead.
+- **No:** the kill is cancelled, but the imposter still has to wait for the cooldown.
+- **No answer in 20 seconds, or a meeting starts first:** they are dead.
+
+iPhones can't vibrate from a website, so don't wait for your phone to tell you. If you get tagged, lie down!
 
 ## Work on it
 
@@ -36,7 +37,7 @@ npm run dev
 
 Open http://localhost:3000. This runs a private copy on your computer, so you can't break the real game. Changes to the server restart it. Refresh the page to see changes to the phone screens.
 
-To try your copy on real phones (GPS needs an `https://` link), install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/), keep the game running, and run `npm run share` in a second terminal. Open the link it prints and create the game there.
+To try your copy on real phones, install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/), keep the game running, and run `npm run share` in a second terminal. Open the link it prints and create the game there.
 
 ### Put changes online
 
@@ -52,7 +53,7 @@ The game runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/
 ### Test by yourself
 
 - Add `?dev` to the address (http://localhost:3000/?dev) and each tab can be a different player.
-- Fill a lobby with fake players: `npm run bots -- CODE 5`. Use "Tag by hand" mode, because bots have no GPS.
+- Fill a lobby with fake players: `npm run bots -- CODE 5`. Bots always admit it when you tag them.
 - Check the rules: `npm test`
 
 ## Where things are
@@ -63,10 +64,9 @@ The game runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/
 | `src/game.js` | All the rules: roles, kills, reports, voting, winning |
 | `src/game-server.js` | Connects phones to one game, and saves it |
 | `src/worker.js` | The front door: QR codes, and finding the right game |
-| `src/geo.js` | Distance between two phones |
 | `public/app.js` | The phone screens |
 | `public/connection.js` | Talks to the server, reconnects when signal drops |
-| `public/device.js` | GPS, alarm sound, vibration, keeping the screen on |
+| `public/device.js` | Alarm sound, vibration, keeping the screen on |
 | `public/style.css` | Colors and layout |
 | `test/` | Tests |
 

@@ -41,8 +41,7 @@ function toast(message) {
 
 async function act(type, data = {}) {
   const reply = await connection.send('act', { ...data, type });
-  // A lost location doesn't matter, the next one is seconds away.
-  if (!reply.ok && type !== 'position') toast(reply.error);
+  if (!reply.ok) toast(reply.error);
   return reply.ok;
 }
 
@@ -93,7 +92,6 @@ function forgetGame() {
   view = null;
   sheet = null;
   confirming = null;
-  device.stopGps();
   render();
 }
 
@@ -107,12 +105,11 @@ function onState(message) {
     confirming = null;
     if (view.phase === 'meeting' && before) device.meetingAlarm();
   }
-  if (view.me.isBody && !before?.me.isBody) {
+  if (view.me.taggedUntil && !before?.me.taggedUntil) {
     sheet = null;
-    device.deathBuzz();
+    confirming = null;
+    device.quietBuzz();
   }
-  if (view.settings.proximityMode === 'gps') device.startGps((fix) => act('position', fix), render);
-  else device.stopGps();
   device.keepScreenOn();
   render();
 }
@@ -152,22 +149,9 @@ function homeScreen() {
   ];
 }
 
-function gpsCard() {
-  if (view.settings.proximityMode !== 'gps') return null;
-  const text = {
-    off: 'Starting GPS…',
-    waiting: 'Finding your location… Tap Allow if your phone asks.',
-    ok: `GPS is on, accurate to about ${Math.round(device.gpsAccuracy() ?? 0)} m`,
-    denied: 'Location is blocked. Allow it for this site in your phone settings, then reload.',
-    insecure: 'GPS needs an https:// link. Ask the host for the share link.',
-  }[device.gpsStatus];
-  return h('p', { class: 'center dim' }, `📍 ${text}`);
-}
-
 const SETTING_LABELS = {
   imposters: 'Imposters',
   killCooldownSec: 'Kill cooldown (sec)',
-  killRangeM: 'Kill range (meters)',
   tasksPerPlayer: 'Tasks each',
   votingSec: 'Voting time (sec)',
   emergencyMeetings: 'Emergency meetings each',
@@ -190,33 +174,22 @@ function settingRow(key) {
 function lobbyScreen() {
   const host = isHost();
   const { settings, players } = view;
-  const gpsMode = settings.proximityMode === 'gps';
   return [
     h('div', { class: 'card' },
       h('p', { class: 'center dim' }, 'Game code'),
       h('div', { class: 'code' }, view.code),
       h('img', { class: 'qr', src: `/qr/${view.code}`, alt: 'QR code that opens this game' }),
       h('p', { class: 'center dim' }, 'Scan with your camera to join')),
-    gpsCard(),
     h('div', { class: 'card' },
       h('h2', {}, `Players (${players.length})`),
       players.map((p) => h('div', { class: 'row' },
         h('span', { class: 'grow' }, p.name, p.id === view.me.id ? ' (you)' : '', p.id === view.hostId ? ' 👑' : ''),
         !p.connected && h('span', { class: 'tag bad' }, 'offline'),
-        gpsMode && h('span', { class: p.gps ? 'tag' : 'tag bad' }, p.gps ? 'GPS ✓' : 'no GPS'),
         host && p.id !== view.me.id &&
           confirmButton(`kick-${p.id}`, 'Remove', { class: 'small' }, () => act('kick', { playerId: p.id }))))),
     h('div', { class: 'card' },
       h('h2', {}, 'Settings'),
-      h('div', { class: 'stack' },
-        h('label', { htmlFor: 'mode' }, 'How kills work'),
-        h('select', {
-          id: 'mode', disabled: !host,
-          onchange: (e) => act('settings', { changes: { proximityMode: e.target.value } }),
-        },
-          h('option', { value: 'gps', selected: gpsMode }, 'GPS range (outdoors)'),
-          h('option', { value: 'tag', selected: !gpsMode }, 'Tag them by hand (indoors)'))),
-      Object.keys(SETTING_LABELS).filter((k) => gpsMode || k !== 'killRangeM').map(settingRow),
+      Object.keys(SETTING_LABELS).map(settingRow),
       h('label', { class: 'row' },
         h('span', { class: 'grow' }, "Reveal an ejected player's role"),
         h('input', {
@@ -258,6 +231,15 @@ function progressCard() {
 // phone gives nothing away. Everything secret is behind "My secret role".
 function playingScreen() {
   const { me } = view;
+  if (me.taggedUntil) {
+    return [h('div', { class: 'full' },
+      h('h1', {}, 'Were you just tagged?'),
+      h('div', { class: 'timer', 'data-until': me.taggedUntil }, clock(me.taggedUntil)),
+      h('p', {}, 'If an imposter tagged you, lie down now and stay quiet.'),
+      h('button', { class: 'danger big', onclick: () => act('answerKill', { wasTagged: true }) }, 'Yes, I am dead'),
+      confirmButton('not-tagged', 'No, nobody tagged me', { class: 'big' }, () => act('answerKill', { wasTagged: false })),
+      h('p', { class: 'dim' }, 'If you do not answer in time, you are dead.'))];
+  }
   if (me.isBody) {
     return [h('div', { class: 'full' },
       h('div', { class: 'emoji' }, '💀'),
@@ -279,19 +261,16 @@ function playingScreen() {
     me.alive && me.emergenciesLeft > 0 &&
       confirmButton('emergency', `🚨 Emergency meeting (${me.emergenciesLeft} left)`, {}, () => act('emergency')),
     h('button', { onclick: () => { sheet = 'secret'; render(); } }, '🤫 My secret role'),
-    gpsCard(),
     playerStatusCard(),
   ];
 }
 
 function playerStatusCard() {
-  const gpsMode = view.settings.proximityMode === 'gps';
   return h('details', { class: 'card', id: 'players', open: document.getElementById('players')?.open ?? false },
     h('summary', {}, 'Players'),
     view.players.map((p) => h('div', { class: 'row' },
       h('span', { class: p.knownDead ? 'grow dead' : 'grow' }, p.name),
       !p.connected && h('span', { class: 'tag bad' }, 'offline'),
-      gpsMode && !p.gps && h('span', { class: 'tag bad' }, 'no GPS'),
       isHost() && p.id !== view.me.id &&
         confirmButton(`kick-${p.id}`, 'Remove', { class: 'small' }, () => act('kick', { playerId: p.id })))),
     leaveButton());
@@ -323,17 +302,20 @@ function secretSheet() {
     ];
   }
   const cooling = secondsLeft(imposter.killReadyAt) > 0;
-  const gpsMode = view.settings.proximityMode === 'gps';
   return [
     h('h1', { class: 'imposter' }, 'You are an imposter'),
     h('p', { class: 'center dim' }, imposter.teammates.length ? `Your partners: ${imposter.teammates.join(', ')}` : 'You are on your own.'),
+    imposter.lastKill && h('p', { class: 'card center' }, {
+      waiting: `Waiting for ${imposter.lastKill.name} to confirm…`,
+      confirmed: `${imposter.lastKill.name} is dead`,
+      denied: `${imposter.lastKill.name} says nobody tagged them`,
+    }[imposter.lastKill.status]),
     me.alive && [
       cooling
         ? h('p', { class: 'center' }, 'Kill ready in ', h('strong', { 'data-until': imposter.killReadyAt }, clock(imposter.killReadyAt)))
-        : h('p', { class: 'center' }, gpsMode ? 'Kill ready. Players in range:' : 'Kill ready. Tag someone, then tap their name:'),
+        : h('p', { class: 'center' }, 'Kill ready. Tag someone, then tap their name:'),
       imposter.targets.map((t) =>
         confirmButton(`kill-${t.id}`, `🔪 ${t.name}`, { class: 'danger big', disabled: cooling }, () => act('kill', { playerId: t.id }))),
-      !imposter.targets.length && h('p', { class: 'center dim' }, 'Nobody is close enough.'),
     ],
     h('p', { class: 'center dim' }, 'Your task list is fake. Pretend to do it to blend in.'),
     closeButton(),

@@ -1,13 +1,12 @@
 // All the game rules live here. This file knows nothing about networking, so
 // it is easy to test: call methods on a Room, then look at room.viewFor(id).
-import { distanceM } from './geo.js';
 import { DEFAULT_TASKS } from './tasks.js';
 
 const randomUUID = () => crypto.randomUUID();
 
 export const MIN_PLAYERS = 4;
 export const MAX_PLAYERS = 20;
-const GPS_STALE_MS = 60_000; // how long we trust someone's last known location
+const CONFIRM_KILL_MS = 20_000; // how long a victim has to answer
 const FALSE_REPORT_COOLDOWN_MS = 30_000;
 const HOST_TIMEOUT_MS = 20_000;
 
@@ -15,14 +14,10 @@ const HOST_TIMEOUT_MS = 20_000;
 export const SETTING_LIMITS = {
   imposters: [1, 1, 5],
   killCooldownSec: [45, 5, 300],
-  killRangeM: [8, 2, 50],
   tasksPerPlayer: [4, 1, 10],
   votingSec: [120, 15, 600],
   emergencyMeetings: [1, 0, 5],
 };
-// 'gps' = the server checks phone locations.
-// 'tag' = physically tag your victim, then tap their name (best indoors).
-const PROXIMITY_MODES = ['gps', 'tag'];
 
 /** An error that is safe to show to the player. */
 export class GameError extends Error {}
@@ -48,7 +43,7 @@ export class Room {
     this.phase = 'lobby'; // lobby -> playing <-> meeting -> ended -> lobby
     this.players = new Map();
     this.hostId = null;
-    this.settings = { proximityMode: 'gps', revealEjectedRole: true };
+    this.settings = { revealEjectedRole: true };
     for (const [key, [initial]] of Object.entries(SETTING_LIMITS)) this.settings[key] = initial;
     this.taskPool = DEFAULT_TASKS.map((name) => ({ id: randomUUID(), name }));
     this.meeting = null;
@@ -85,7 +80,6 @@ export class Room {
       name,
       connected: true,
       lastSeen: this.now(),
-      position: null,
       ...this.freshStats(),
     };
     this.players.set(player.id, player);
@@ -101,6 +95,8 @@ export class Room {
       knownDead: false, // everybody knows they are dead
       tasks: [],
       killReadyAt: 0,
+      taggedUntil: null, // an imposter says they killed us, and we have until then to answer
+      lastKill: null, // imposters only: { victimId, name, status: 'waiting' | 'confirmed' | 'denied' }
       reportReadyAt: 0,
       emergenciesLeft: 0,
     };
@@ -148,8 +144,6 @@ export class Room {
       if (Object.hasOwn(SETTING_LIMITS, key)) {
         const [, min, max] = SETTING_LIMITS[key];
         check(Number.isInteger(value) && value >= min && value <= max, 'That setting is out of range');
-      } else if (key === 'proximityMode') {
-        check(PROXIMITY_MODES.includes(value), 'Unknown proximity mode');
       } else if (key === 'revealEjectedRole') {
         check(typeof value === 'boolean', 'Invalid setting');
       } else {
@@ -210,56 +204,59 @@ export class Room {
     this.meeting = null;
     for (const p of this.players.values()) {
       p.killReadyAt = this.now() + this.settings.killCooldownSec * 1000;
+      p.lastKill = null;
     }
   }
 
-  updatePosition(id, { lat, lng, accuracy } = {}) {
-    const player = this.requirePlayer(id);
-    check(
-      Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lng) && Math.abs(lng) <= 180,
-      'Invalid location',
-    );
-    player.position = { lat, lng, accuracy: Number.isFinite(accuracy) ? accuracy : null, at: this.now() };
-  }
-
-  hasGps(player) {
-    return player.position !== null && this.now() - player.position.at < GPS_STALE_MS;
-  }
-
-  inKillRange(killer, victim) {
-    if (this.settings.proximityMode === 'tag') return true;
-    return (
-      this.hasGps(killer) &&
-      this.hasGps(victim) &&
-      distanceM(killer.position, victim.position) <= this.settings.killRangeM
-    );
-  }
-
-  /** Living crewmates this imposter could kill right now (ignoring cooldown). */
+  /** Living crewmates this imposter could claim to have tagged (ignoring cooldown). */
   killTargets(killer) {
     if (this.phase !== 'playing' || killer.role !== 'imposter' || !killer.alive) return [];
-    return [...this.players.values()].filter(
-      (p) => p.alive && p.role === 'crewmate' && this.inKillRange(killer, p),
-    );
+    return [...this.players.values()].filter((p) => p.alive && p.role === 'crewmate' && !p.taggedUntil);
   }
 
+  /**
+   * An imposter says they tagged someone. The victim's phone asks if it is true.
+   * The cooldown starts now either way, so tapping random names doesn't pay off.
+   */
   kill(id, targetId) {
     this.requirePhase('playing');
     const killer = this.requirePlayer(id);
     check(killer.alive && killer.role === 'imposter', "You can't do that");
     check(this.now() >= killer.killReadyAt, 'Your kill is still cooling down');
     const victim = this.killTargets(killer).find((p) => p.id === targetId);
-    check(victim, 'They got out of range');
-    victim.alive = false;
-    victim.isBody = true;
+    check(victim, "You can't kill them right now");
+    victim.taggedUntil = this.now() + CONFIRM_KILL_MS;
     killer.killReadyAt = this.now() + this.settings.killCooldownSec * 1000;
+    killer.lastKill = { victimId: victim.id, name: victim.name, status: 'waiting' };
+  }
+
+  answerKill(id, wasTagged) {
+    this.requirePhase('playing');
+    const victim = this.requirePlayer(id);
+    check(victim.taggedUntil, 'Nobody tagged you');
+    check(typeof wasTagged === 'boolean', 'Answer yes or no');
+    this.settleKill(victim, wasTagged);
     this.checkWin();
+  }
+
+  settleKill(victim, died) {
+    victim.taggedUntil = null;
+    if (died) {
+      victim.alive = false;
+      victim.isBody = true;
+    }
+    for (const { lastKill } of this.players.values()) {
+      if (lastKill?.victimId === victim.id && lastKill.status === 'waiting') {
+        lastKill.status = died ? 'confirmed' : 'denied';
+      }
+    }
   }
 
   completeTask(id, taskId) {
     this.requirePhase('playing');
     const player = this.requirePlayer(id);
     check(!player.isBody, 'You are a body! Stay still until someone finds you');
+    this.requireNotTagged(player);
     const task = player.tasks.find((t) => t.id === taskId);
     check(task, 'That is not one of your tasks');
     task.done = true;
@@ -271,9 +268,11 @@ export class Room {
   report(id, bodyId) {
     this.requirePhase('playing');
     const caller = this.requireAlive(id);
+    this.requireNotTagged(caller);
     check(this.now() >= caller.reportReadyAt, 'Wait a bit before reporting again');
     const body = this.players.get(bodyId);
-    if (!body?.isBody) {
+    // Someone lying down may not have answered their phone yet. They still count.
+    if (!body?.isBody && !body?.taggedUntil) {
       // The penalty stops people from guessing names to find out who is dead.
       caller.reportReadyAt = this.now() + FALSE_REPORT_COOLDOWN_MS;
       throw new GameError('That player is not a body. You can report again in 30 seconds');
@@ -284,12 +283,18 @@ export class Room {
   emergency(id) {
     this.requirePhase('playing');
     const caller = this.requireAlive(id);
+    this.requireNotTagged(caller);
     check(caller.emergenciesLeft > 0, 'You have no emergency meetings left');
     caller.emergenciesLeft--;
     this.beginMeeting(caller, null);
   }
 
   beginMeeting(caller, body) {
+    // Anyone who was tagged but hasn't answered yet is dead.
+    for (const p of this.players.values()) if (p.taggedUntil) this.settleKill(p, true);
+    this.checkWin();
+    if (this.phase === 'ended') return;
+
     const bodies = [...this.players.values()].filter((p) => p.isBody);
     for (const p of bodies) {
       p.isBody = false;
@@ -406,6 +411,14 @@ export class Room {
       this.finishVoting();
       changed = true;
     }
+    if (this.phase === 'playing') {
+      const expired = [...this.players.values()].filter((p) => p.taggedUntil && this.now() >= p.taggedUntil);
+      for (const p of expired) this.settleKill(p, true); // no answer means dead
+      if (expired.length) {
+        this.checkWin();
+        changed = true;
+      }
+    }
     const host = this.players.get(this.hostId);
     if (host && !host.connected && this.now() - host.lastSeen > HOST_TIMEOUT_MS) {
       const next = this.pickNewHost();
@@ -439,7 +452,6 @@ export class Room {
         id: p.id,
         name: p.name,
         connected: p.connected,
-        gps: this.hasGps(p),
         knownDead: ended ? !p.alive : p.knownDead,
         role: ended ? p.role : null,
       })),
@@ -449,6 +461,7 @@ export class Room {
         role: me.role,
         alive: me.alive,
         isBody: me.isBody,
+        taggedUntil: me.taggedUntil, // never say who tagged them: it may be a wrong tap
         tasks: me.tasks,
         emergenciesLeft: me.emergenciesLeft,
         reportReadyAt: me.reportReadyAt,
@@ -457,6 +470,7 @@ export class Room {
         ? {
             teammates: all.filter((p) => p !== me && p.role === 'imposter').map((p) => p.name),
             killReadyAt: me.killReadyAt,
+            lastKill: me.lastKill && { name: me.lastKill.name, status: me.lastKill.status },
             targets: this.killTargets(me).map((p) => ({ id: p.id, name: p.name })),
           }
         : null,
@@ -484,6 +498,9 @@ export class Room {
     const player = this.requirePlayer(id);
     check(player.alive, "You can't do that while dead");
     return player;
+  }
+  requireNotTagged(player) {
+    check(!player.taggedUntil, 'First answer whether you were tagged');
   }
   requireHost(id) {
     this.requirePlayer(id);

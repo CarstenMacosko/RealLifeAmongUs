@@ -14,8 +14,8 @@ const ACTIONS = {
   removeTask: (room, id, d) => room.removeTask(id, d.taskId),
   kick: (room, id, d) => room.kick(id, d.playerId),
   start: (room, id) => room.start(id),
-  position: (room, id, d) => room.updatePosition(id, d),
   kill: (room, id, d) => room.kill(id, d.playerId),
+  answerKill: (room, id, d) => room.answerKill(id, d.wasTagged),
   completeTask: (room, id, d) => room.completeTask(id, d.taskId),
   report: (room, id, d) => room.report(id, d.playerId),
   emergency: (room, id) => room.emergency(id),
@@ -81,8 +81,7 @@ export class GameServer extends DurableObject {
       reply = { ok: false, error: err instanceof GameError ? err.message : 'Something went wrong' };
     }
     this.send(socket, { id: message.id, reply });
-    // Locations change constantly, so they wait for the next tick.
-    if (message.event !== 'ping' && message.data?.type !== 'position') {
+    if (message.event !== 'ping') {
       this.save();
       this.sync();
     }

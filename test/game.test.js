@@ -1,29 +1,26 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { distanceM } from '../src/geo.js';
 import { Room } from '../src/game.js';
-
-const HOME = { lat: 40, lng: -75, accuracy: 5 };
-const north = (meters) => ({ ...HOME, lat: HOME.lat + meters / 111_195 });
 
 function setup({ players = 6, start = true, ...settings } = {}) {
   let time = 1_000_000;
   const room = new Room('TEST', () => time);
   const joined = Array.from({ length: players }, (_, i) => room.join(`P${i}`));
   const host = joined[0];
-  room.updateSettings(host.id, { proximityMode: 'tag', ...settings });
+  room.updateSettings(host.id, settings);
   if (start) room.start(host.id);
   return {
     room, host, players: joined,
+    /** Tag someone, and have them admit it. */
+    kill: (killer, victim) => {
+      room.kill(killer.id, victim.id);
+      room.answerKill(victim.id, true);
+    },
     wait: (sec) => { time += sec * 1000; },
     imposters: joined.filter((p) => p.role === 'imposter'),
     crew: joined.filter((p) => p.role === 'crewmate'),
   };
 }
-
-test('distance is about right', () => {
-  assert.ok(Math.abs(distanceM(HOME, north(10)) - 10) < 0.05);
-});
 
 test('start picks the right number of imposters and hands out tasks', () => {
   const { imposters, players } = setup({ players: 8, imposters: 2, tasksPerPlayer: 3 });
@@ -39,43 +36,83 @@ test('needs enough players, and only the host can start', () => {
 });
 
 test('kills respect the cooldown', () => {
-  const { room, imposters: [imp], crew, wait } = setup({ killCooldownSec: 30 });
-  assert.throws(() => room.kill(imp.id, crew[0].id), /cooling down/);
+  const { kill, imposters: [imp], crew, wait } = setup({ killCooldownSec: 30 });
+  assert.throws(() => kill(imp, crew[0]), /cooling down/);
   wait(30);
-  room.kill(imp.id, crew[0].id);
+  kill(imp, crew[0]);
   assert.equal(crew[0].alive, false);
-  assert.throws(() => room.kill(imp.id, crew[1].id), /cooling down/);
+  assert.throws(() => kill(imp, crew[1]), /cooling down/);
 });
 
 test('crewmates cannot kill, and imposters cannot kill each other', () => {
   const { room, imposters, crew, wait } = setup({ players: 8, imposters: 2 });
   wait(60);
   assert.throws(() => room.kill(crew[0].id, crew[1].id));
-  assert.throws(() => room.kill(imposters[0].id, imposters[1].id), /out of range/);
+  assert.throws(() => room.kill(imposters[0].id, imposters[1].id), /can't kill them/);
 });
 
-test('GPS kills need the victim nearby with a recent location', () => {
-  const { room, imposters: [imp], crew: [near, far, noGps], wait } = setup({ proximityMode: 'gps', killRangeM: 8 });
+test('saying no cancels the kill but keeps the cooldown', () => {
+  const { room, imposters: [imp], crew, wait } = setup();
   wait(60);
-  room.updatePosition(imp.id, HOME);
-  room.updatePosition(near.id, north(5));
-  room.updatePosition(far.id, north(20));
-  assert.deepEqual(room.viewFor(imp.id).imposter.targets.map((t) => t.id), [near.id]);
-  assert.throws(() => room.kill(imp.id, far.id), /out of range/);
-  assert.throws(() => room.kill(imp.id, noGps.id), /out of range/);
-  wait(61); // locations are now stale
-  assert.throws(() => room.kill(imp.id, near.id), /out of range/);
-  room.updatePosition(imp.id, HOME);
-  room.updatePosition(near.id, north(5));
-  room.kill(imp.id, near.id);
-  assert.equal(near.isBody, true);
+  room.kill(imp.id, crew[0].id);
+  assert.equal(crew[0].alive, true);
+  assert.equal(room.viewFor(imp.id).imposter.lastKill.status, 'waiting');
+  room.answerKill(crew[0].id, false);
+  assert.equal(crew[0].alive, true);
+  assert.equal(room.viewFor(imp.id).imposter.lastKill.status, 'denied');
+  assert.throws(() => room.kill(imp.id, crew[1].id), /cooling down/);
+  assert.throws(() => room.answerKill(crew[1].id, true), /Nobody tagged you/);
+  room.completeTask(crew[0].id, crew[0].tasks[0].id);
+});
+
+test('not answering in time counts as dead', () => {
+  const { room, imposters: [imp], crew, wait } = setup();
+  wait(60);
+  room.kill(imp.id, crew[0].id);
+  wait(19);
+  assert.equal(room.tick(), false);
+  assert.equal(crew[0].alive, true);
+  wait(1);
+  assert.equal(room.tick(), true);
+  assert.equal(crew[0].isBody, true);
+});
+
+test('a tagged player must answer before doing anything, and is not told who did it', () => {
+  const { room, imposters: [imp], crew, wait } = setup();
+  wait(60);
+  const others = () => JSON.stringify(room.viewFor(crew[1].id));
+  const before = others();
+  room.kill(imp.id, crew[0].id);
+  assert.equal(others(), before, 'nobody else can tell');
+  for (const action of [
+    () => room.emergency(crew[0].id),
+    () => room.report(crew[0].id, crew[1].id),
+    () => room.completeTask(crew[0].id, crew[0].tasks[0].id),
+  ]) assert.throws(action, /First answer/);
+  const view = room.viewFor(crew[0].id);
+  assert.ok(view.me.taggedUntil);
+  assert.ok(!JSON.stringify({ ...view, players: [], hostId: null }).includes(imp.id));
+});
+
+test('a tagged player who has not answered can be reported, and dies when any meeting starts', () => {
+  for (const reported of [true, false]) {
+    const { room, imposters: [imp], crew, wait } = setup();
+    wait(60);
+    room.kill(imp.id, crew[0].id);
+    if (reported) room.report(crew[1].id, crew[0].id);
+    else room.emergency(crew[1].id);
+    assert.equal(room.phase, 'meeting');
+    assert.equal(crew[0].alive, false);
+    assert.deepEqual(room.meeting.deadNames, [crew[0].name]);
+    assert.equal(crew[0].taggedUntil, null);
+  }
 });
 
 test('a kill stays secret until the body is reported', () => {
-  const { room, imposters: [imp], crew, wait } = setup();
+  const { room, kill, imposters: [imp], crew, wait } = setup();
   wait(60);
   const before = JSON.stringify(room.viewFor(crew[1].id));
-  room.kill(imp.id, crew[0].id);
+  kill(imp, crew[0]);
   assert.equal(JSON.stringify(room.viewFor(crew[1].id)), before);
   assert.equal(room.viewFor(crew[1].id).imposter, null);
   assert.ok(!before.includes('"imposter"}'), 'no roles leak');
@@ -86,9 +123,9 @@ test('a kill stays secret until the body is reported', () => {
 });
 
 test('a false report has a cooldown', () => {
-  const { room, imposters: [imp], crew, wait } = setup();
+  const { room, kill, imposters: [imp], crew, wait } = setup();
   wait(60);
-  room.kill(imp.id, crew[0].id);
+  kill(imp, crew[0]);
   assert.throws(() => room.report(crew[1].id, crew[2].id), /not a body/);
   assert.throws(() => room.report(crew[1].id, crew[0].id), /Wait/);
   wait(30);
@@ -129,10 +166,10 @@ test('crew wins by finishing tasks, and fake tasks do not count', () => {
 });
 
 test('imposters win when they match the crew', () => {
-  const { room, imposters: [imp], crew, wait } = setup({ players: 4 });
+  const { room, kill, imposters: [imp], crew, wait } = setup({ players: 4 });
   for (const victim of crew.slice(0, 2)) {
     wait(60);
-    room.kill(imp.id, victim.id);
+    kill(imp, victim);
   }
   assert.equal(room.result.winner, 'imposters');
 });
@@ -157,9 +194,9 @@ test('play again returns everyone to a clean lobby', () => {
 });
 
 test('a saved game loads back exactly, with everyone offline', () => {
-  const { room, imposters: [imp], crew, wait } = setup();
+  const { room, kill, imposters: [imp], crew, wait } = setup();
   wait(60);
-  room.kill(imp.id, crew[0].id);
+  kill(imp, crew[0]);
   const loaded = Room.load(JSON.parse(JSON.stringify(room.save())), room.now);
   assert.ok([...loaded.players.values()].every((p) => !p.connected));
   for (const p of room.players.values()) loaded.reconnect(p.token);

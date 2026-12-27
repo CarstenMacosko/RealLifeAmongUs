@@ -18,4 +18,5 @@ export const DEFAULT_TASKS = [
   { name: 'Sit in every chair on the balcony', location: 'Upstairs balcony' },
   { name: 'Melt an ice cube', location: 'Kitchen' },
   { name: 'Throw a pool toy from the roof into the pool', location: 'Roof deck' },
+  { name: 'Check the mailbox for mail', location: 'Front driveway' },
 ];

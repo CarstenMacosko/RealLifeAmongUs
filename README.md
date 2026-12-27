@@ -9,10 +9,10 @@ A real-life hidden-role game for a group, like Among Us in the snow. Everyone is
 1. One person creates a game. Everyone else scans the QR code or types the 4-letter code.
 2. The host picks the settings, edits the task list, and starts the game (4 to 20 players).
 3. Tap **My secret role** to see if you are a crewmate or an imposter. Hide your screen!
-4. **Crewmates** go to the 📍 spot shown for each task, do it for real, and mark it done. Nobody checks, so play fair!
+4. **Crewmates** go to the 📍 spot shown for each task, do it for real, and mark it done. Nobody checks, so play fair! **Go fishing** is a minigame on your phone: cast, wait, and tap fast when a fish bites.
 5. **Imposters** tag someone by hand, then open **My secret role** and tap their name. Then the kill cooldown starts. Imposters also see a fake task list with locations, so they can pretend. It never moves the progress bar.
 6. If you are tagged, lie down right away and stay quiet, then check your phone. It asks if you were really tagged.
-7. If you find a body, tap **Report a dead body**. Everyone meets up, talks, and votes on who to send out into the snow.
+7. If you find a body, tap **Report a dead body**. Everyone meets up, talks, and votes on who to send out into the snow. This is the only way to start a meeting.
 
 Crewmates win by finishing every task or voting out all the imposters. Imposters win when there are as many of them as crewmates. Dead crewmates can still finish their tasks once their body has been found.
 
@@ -65,6 +65,7 @@ The game runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/
 | `src/game-server.js` | Connects phones to one game, and saves it |
 | `src/worker.js` | The front door: QR codes, and finding the right game |
 | `public/app.js` | The phone screens |
+| `public/fishing.js` | The fishing minigame |
 | `public/connection.js` | Talks to the server, reconnects when signal drops |
 | `public/device.js` | Alarm sound, vibration, keeping the screen on |
 | `public/style.css` | Colors and layout |

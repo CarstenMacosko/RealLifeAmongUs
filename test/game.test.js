@@ -17,6 +17,14 @@ function setup({ players = 6, start = true, ...settings } = {}) {
       room.answerKill(victim.id, true);
     },
     wait: (sec) => { time += sec * 1000; },
+    /** Start a meeting: the last crewmate is killed, and the first one finds them. */
+    findBody: () => {
+      const crew = joined.filter((p) => p.role === 'crewmate');
+      time += 300_000;
+      room.kill(joined.find((p) => p.role === 'imposter').id, crew.at(-1).id);
+      room.answerKill(crew.at(-1).id, true);
+      room.report(crew[0].id, crew.at(-1).id);
+    },
     imposters: joined.filter((p) => p.role === 'imposter'),
     crew: joined.filter((p) => p.role === 'crewmate'),
   };
@@ -85,7 +93,6 @@ test('a tagged player must answer before doing anything, and is not told who did
   room.kill(imp.id, crew[0].id);
   assert.equal(others(), before, 'nobody else can tell');
   for (const action of [
-    () => room.emergency(crew[0].id),
     () => room.report(crew[0].id, crew[1].id),
     () => room.completeTask(crew[0].id, crew[0].tasks[0].id),
   ]) assert.throws(action, /First answer/);
@@ -95,16 +102,17 @@ test('a tagged player must answer before doing anything, and is not told who did
 });
 
 test('a tagged player who has not answered can be reported, and dies when any meeting starts', () => {
-  for (const reported of [true, false]) {
-    const { room, imposters: [imp], crew, wait } = setup();
+  for (const reported of [0, 1]) {
+    const { room, imposters, crew, wait } = setup({ players: 10, imposters: 2 });
     wait(60);
-    room.kill(imp.id, crew[0].id);
-    if (reported) room.report(crew[1].id, crew[0].id);
-    else room.emergency(crew[1].id);
+    room.kill(imposters[0].id, crew[0].id);
+    room.answerKill(crew[0].id, true);
+    room.kill(imposters[1].id, crew[1].id); // no answer yet
+    room.report(crew[2].id, crew[reported].id);
     assert.equal(room.phase, 'meeting');
-    assert.equal(crew[0].alive, false);
-    assert.deepEqual(room.meeting.deadNames, [crew[0].name]);
-    assert.equal(crew[0].taggedUntil, null);
+    assert.equal(crew[1].alive, false);
+    assert.deepEqual(room.meeting.deadNames.sort(), [crew[0].name, crew[1].name].sort());
+    assert.equal(crew[1].taggedUntil, null);
   }
 });
 
@@ -133,18 +141,18 @@ test('a false report has a cooldown', () => {
 });
 
 test('voting out the last imposter wins the game for the crew', () => {
-  const { room, host, players, imposters: [imp], crew } = setup();
-  room.emergency(crew[0].id);
+  const { room, host, players, findBody, imposters: [imp] } = setup();
+  findBody();
   room.startVoting(host.id);
-  for (const p of players) room.vote(p.id, imp.id);
+  for (const p of players) if (p.alive) room.vote(p.id, imp.id);
   assert.equal(room.meeting.outcome.wasImposter, true);
   room.resume(host.id);
   assert.equal(room.result.winner, 'crewmates');
 });
 
 test('ties and timeouts eject nobody, and play goes on', () => {
-  const { room, host, crew, wait } = setup();
-  room.emergency(crew[0].id);
+  const { room, host, findBody, crew, wait } = setup();
+  findBody();
   room.startVoting(host.id);
   room.vote(crew[0].id, crew[1].id);
   room.vote(crew[1].id, crew[0].id);
@@ -154,7 +162,6 @@ test('ties and timeouts eject nobody, and play goes on', () => {
   assert.equal(room.meeting.outcome.tied, true);
   room.resume(host.id);
   assert.equal(room.phase, 'playing');
-  assert.throws(() => room.emergency(crew[0].id), /no emergency/);
 });
 
 test('crew wins by finishing tasks, and fake tasks do not count', () => {
@@ -201,6 +208,13 @@ test('a saved game loads back exactly, with everyone offline', () => {
   assert.ok([...loaded.players.values()].every((p) => !p.connected));
   for (const p of room.players.values()) loaded.reconnect(p.token);
   for (const id of room.players.keys()) assert.deepEqual(loaded.viewFor(id), room.viewFor(id));
+});
+
+test('the fishing task tells the phone to open its minigame', () => {
+  const { room, players } = setup({ tasksPerPlayer: 10 });
+  for (const p of players) {
+    assert.equal(room.viewFor(p.id).me.tasks.find((t) => t.name === 'Go fishing').game, 'fishing');
+  }
 });
 
 test('tasks have locations, on real and fake lists alike', () => {

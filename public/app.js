@@ -2,6 +2,7 @@
 // and render() draws the whole screen from it.
 import { Connection } from './connection.js';
 import * as device from './device.js';
+import { closeFishing, openFishing } from './fishing.js';
 
 const app = document.getElementById('app');
 const params = new URLSearchParams(location.search);
@@ -91,6 +92,16 @@ function locationInput(task) {
   });
 }
 
+// Tasks that are won on the phone instead of being marked done.
+const MINIGAMES = { fishing: { label: '🎣 Fish', open: openFishing } };
+
+function taskButton(task) {
+  const finish = () => act('completeTask', { taskId: task.id });
+  const game = MINIGAMES[task.game];
+  if (game) return h('button', { class: 'small primary', onclick: () => game.open(finish) }, game.label);
+  return confirmButton(`task-${task.id}`, 'Done', { class: 'small' }, finish);
+}
+
 const taskText = (task) => [
   h('span', { class: task.done ? 'done' : '' }, task.name),
   task.location && h('span', { class: 'place' }, `📍 ${task.location}`),
@@ -111,6 +122,7 @@ async function enter(attempt) {
 function forgetGame() {
   storage.removeItem('session');
   connection.close();
+  closeFishing();
   view = null;
   sheet = null;
   confirming = null;
@@ -132,6 +144,7 @@ function onState(message) {
     confirming = null;
     device.quietBuzz();
   }
+  if (view.phase !== 'playing' || view.me.taggedUntil || view.me.isBody) closeFishing();
   device.keepScreenOn();
   render();
 }
@@ -179,7 +192,6 @@ const SETTING_LABELS = {
   killCooldownSec: 'Kill cooldown (sec)',
   tasksPerPlayer: 'Tasks each',
   votingSec: 'Voting time (sec)',
-  emergencyMeetings: 'Emergency meetings each',
 };
 
 function settingRow(key) {
@@ -287,10 +299,8 @@ function playingScreen() {
       h('h2', {}, 'Your tasks'),
       me.tasks.map((t) => h('div', { class: 'row' },
         h('div', { class: 'grow' }, taskText(t)),
-        t.done ? '✅' : confirmButton(`task-${t.id}`, 'Done', { class: 'small' }, () => act('completeTask', { taskId: t.id }))))),
+        t.done ? '✅' : taskButton(t)))),
     me.alive && h('button', { class: 'danger big', onclick: () => { sheet = 'report'; render(); } }, '🧊 Report a dead body'),
-    me.alive && me.emergenciesLeft > 0 &&
-      confirmButton('emergency', `🔔 Emergency meeting (${me.emergenciesLeft} left)`, {}, () => act('emergency')),
     h('button', { onclick: () => { sheet = 'secret'; render(); } }, '🤫 My secret role'),
     playerStatusCard(),
   ];
@@ -359,11 +369,10 @@ function secretSheet() {
 
 function meetingScreen() {
   const { meeting, me } = view;
-  const heading = meeting.bodyName ? `${meeting.bodyName} was killed!` : 'Emergency meeting!';
   const others = meeting.deadNames.filter((n) => n !== meeting.bodyName);
   const intro = [
-    h('h1', {}, meeting.bodyName ? '🧊 ' : '🔔 ', heading),
-    h('p', { class: 'center dim' }, meeting.bodyName ? `Found by ${meeting.callerName}` : `Called by ${meeting.callerName}`),
+    h('h1', {}, `🧊 ${meeting.bodyName} was killed!`),
+    h('p', { class: 'center dim' }, `Found by ${meeting.callerName}`),
     others.length > 0 && h('p', { class: 'center' }, `Also killed: ${others.join(', ')}`),
   ];
 

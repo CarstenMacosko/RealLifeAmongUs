@@ -20,7 +20,6 @@ export const SETTING_LIMITS = {
   killCooldownSec: [45, 5, 300],
   tasksPerPlayer: [4, 1, 10],
   votingSec: [120, 15, 600],
-  emergencyMeetings: [1, 0, 5],
 };
 
 /** An error that is safe to show to the player. */
@@ -102,7 +101,6 @@ export class Room {
       taggedUntil: null, // an imposter says they killed us, and we have until then to answer
       lastKill: null, // imposters only: { victimId, name, status: 'waiting' | 'confirmed' | 'denied' }
       reportReadyAt: 0,
-      emergenciesLeft: 0,
     };
   }
 
@@ -202,7 +200,6 @@ export class Room {
         tasks: shuffle(this.taskPool)
           .slice(0, this.settings.tasksPerPlayer)
           .map((t) => ({ ...t, done: false })),
-        emergenciesLeft: this.settings.emergencyMeetings,
       });
     }
     this.result = null;
@@ -292,15 +289,6 @@ export class Room {
     this.beginMeeting(caller, body);
   }
 
-  emergency(id) {
-    this.requirePhase('playing');
-    const caller = this.requireAlive(id);
-    this.requireNotTagged(caller);
-    check(caller.emergenciesLeft > 0, 'You have no emergency meetings left');
-    caller.emergenciesLeft--;
-    this.beginMeeting(caller, null);
-  }
-
   beginMeeting(caller, body) {
     // Anyone who was tagged but hasn't answered yet is dead.
     for (const p of this.players.values()) if (p.taggedUntil) this.settleKill(p, true);
@@ -316,7 +304,7 @@ export class Room {
     this.meeting = {
       stage: 'gather', // gather -> voting -> result
       callerName: caller.name,
-      bodyName: body?.name ?? null,
+      bodyName: body.name,
       deadNames: bodies.map((p) => p.name),
       votes: {}, // voterId -> targetId or 'skip'
       endsAt: null,
@@ -475,7 +463,6 @@ export class Room {
         isBody: me.isBody,
         taggedUntil: me.taggedUntil, // never say who tagged them: it may be a wrong tap
         tasks: me.tasks,
-        emergenciesLeft: me.emergenciesLeft,
         reportReadyAt: me.reportReadyAt,
       },
       imposter: isImposter

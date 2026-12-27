@@ -34,5 +34,5 @@ export function meetingAlarm() {
   }
 }
 
-/** No sound here: a noise would give the yeti away. (iPhones can't vibrate from a website.) */
+/** No sound here: a noise would give the imposter away. (iPhones can't vibrate from a website.) */
 export const quietBuzz = () => navigator.vibrate?.([800]);

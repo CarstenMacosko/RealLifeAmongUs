@@ -1,6 +1,6 @@
 # ❄️ Snow One Is Safe
 
-A real-life hidden-role game for a group, like Among Us in the snow. A few players are secretly yetis, and they are freezing the Snows one by one. Everyone joins from their phone's browser, so there is no app to install. You don't need real snow.
+A real-life hidden-role game for a group, like Among Us in the snow. Everyone is a snowman, but the imposters are secretly abominable snowmen, and they are killing the crewmates one by one. Everyone joins from their phone's browser, so there is no app to install. You don't need real snow.
 
 **Play here: https://real-life-among-us.carstenmacosko.workers.dev**
 
@@ -8,21 +8,21 @@ A real-life hidden-role game for a group, like Among Us in the snow. A few playe
 
 1. One person creates a game. Everyone else scans the QR code or types the 4-letter code.
 2. The host picks the settings, edits the task list, and starts the game (4 to 20 players).
-3. Tap **My secret role** to see if you are a Snow or a yeti. Hide your screen!
-4. **Snows** do their real-life tasks and mark them done.
-5. **Yetis** tag someone by hand, then open **My secret role** and tap their name. Then the freeze cooldown starts.
+3. Tap **My secret role** to see if you are a crewmate or an imposter. Hide your screen!
+4. **Crewmates** do their real-life tasks and mark them done.
+5. **Imposters** tag someone by hand, then open **My secret role** and tap their name. Then the kill cooldown starts.
 6. If you are tagged, lie down right away and stay quiet, then check your phone. It asks if you were really tagged.
-7. If you find someone frozen, tap **Report a frozen player**. Everyone meets up, talks, and votes on who to send out into the snow.
+7. If you find a body, tap **Report a dead body**. Everyone meets up, talks, and votes on who to send out into the snow.
 
-The Snows win by finishing every task or voting out all the yetis. The yetis win when there are as many of them as Snows. Frozen players become snow ghosts once they have been found, and can still finish their tasks.
+Crewmates win by finishing every task or voting out all the imposters. Imposters win when there are as many of them as crewmates. Dead crewmates can still finish their tasks once their body has been found.
 
-## How freezing is checked
+## How kills are checked
 
-After a yeti taps a name, that player's phone asks **"Were you just tagged?"** It never says who did it.
+After an imposter taps a name, that player's phone asks **"Were you just tagged?"** It never says who did it.
 
-- **Yes:** they are frozen.
-- **No:** the freeze is cancelled, but the yeti still has to wait for the cooldown.
-- **No answer in 20 seconds, or a meeting starts first:** they are frozen.
+- **Yes:** they were killed.
+- **No:** the kill is cancelled, but the imposter still has to wait for the cooldown.
+- **No answer in 20 seconds, or a meeting starts first:** they were killed.
 
 iPhones can't vibrate from a website, so don't wait for your phone to tell you. If you get tagged, lie down!
 

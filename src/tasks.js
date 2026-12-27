@@ -20,4 +20,5 @@ export const DEFAULT_TASKS = [
   { name: 'Throw a pool toy from the roof into the pool', location: 'Roof deck' },
   { name: 'Check the mailbox for mail', location: 'Front driveway' },
   { name: 'Pick some weeds', location: 'Front driveway' },
+  { name: 'Make a sand castle', location: 'Sand dune behind the pool' },
 ];

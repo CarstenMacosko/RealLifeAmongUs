@@ -13,4 +13,9 @@ export const DEFAULT_TASKS = [
   { name: 'Go fishing', location: 'End of the dock', game: 'fishing' },
   { name: 'Shuffle cards', location: 'Upstairs TV room' },
   { name: 'Hit the ping pong paddle', location: 'Ping pong room' },
+  { name: 'Dip your feet in the hot tub', location: 'Hot tub' },
+  { name: 'Transfer a noodle across the pool', location: 'Pool' },
+  { name: 'Sit in every chair on the balcony', location: 'Upstairs balcony' },
+  { name: 'Melt an ice cube', location: 'Kitchen' },
+  { name: 'Throw a pool toy from the roof into the pool', location: 'Roof deck' },
 ];

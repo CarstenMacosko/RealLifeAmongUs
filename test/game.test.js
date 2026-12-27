@@ -211,10 +211,10 @@ test('a saved game loads back exactly, with everyone offline', () => {
 });
 
 test('the fishing task tells the phone to open its minigame', () => {
-  const { room, players } = setup({ tasksPerPlayer: 10 });
-  for (const p of players) {
-    assert.equal(room.viewFor(p.id).me.tasks.find((t) => t.name === 'Go fishing').game, 'fishing');
-  }
+  const { room, host, players } = setup({ start: false });
+  for (const t of [...room.taskPool]) if (t.name !== 'Go fishing') room.removeTask(host.id, t.id);
+  room.start(host.id);
+  for (const p of players) assert.equal(room.viewFor(p.id).me.tasks[0].game, 'fishing');
 });
 
 test('tasks have locations, on real and fake lists alike', () => {

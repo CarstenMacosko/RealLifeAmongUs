@@ -1,6 +1,6 @@
 // Fills a lobby with fake players so you can test by yourself.
 // Usage: npm run bots -- CODE [how many] [server address]
-import { io } from 'socket.io-client';
+import { Connection } from '../public/connection.js';
 
 const [code, count = '4', url = 'http://localhost:3000'] = process.argv.slice(2);
 if (!code) {
@@ -10,20 +10,16 @@ if (!code) {
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 for (let i = 1; i <= Number(count); i++) {
-  const socket = io(url);
   let view = null;
-  socket.on('connect', () => {
-    socket.emit('join', { code, name: `Bot ${i}` }, (reply) => {
-      console.log(`Bot ${i}:`, reply.ok ? 'joined' : reply.error);
-      if (!reply.ok) socket.close();
-    });
+  const connection = new Connection(url, {
+    state: (message) => { view = message.view; },
+    removed: () => { view = null; },
   });
-  socket.on('state', (message) => { view = message.view; });
-  socket.on('removed', () => socket.close());
+  connection.join(code, `Bot ${i}`).then((reply) => console.log(`Bot ${i}:`, reply.ok ? 'joined' : reply.error));
 
   // Every few seconds: do a task, or vote. Bots never kill or report.
   setInterval(() => {
-    const act = (type, data) => socket.emit('act', { type, ...data }, () => {});
+    const act = (type, data) => connection.send('act', { type, ...data });
     if (view?.phase === 'playing' && !view.me.isBody && Math.random() < 0.15) {
       const task = view.me.tasks.find((t) => !t.done);
       if (task) act('completeTask', { taskId: task.id });

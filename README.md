@@ -2,6 +2,8 @@
 
 Among Us, but you run around for real. Everyone joins from their phone's browser, so there is no app to install.
 
+**Play here: https://real-life-among-us.carstenmacosko.workers.dev**
+
 ## How to play
 
 1. One person creates a game. Everyone else scans the QR code or types the 4-letter code.
@@ -23,28 +25,29 @@ Crewmates win by finishing every task or voting out all the imposters. Imposters
 
 Phone GPS is often off by 5 to 10 meters outside and much more inside. It also can't tell which floor or room you are in. Try it where you plan to play, and change the kill range if you need to.
 
-## Run it
+## Work on it
 
-You need [Node.js](https://nodejs.org) 20 or newer.
+You need [Node.js](https://nodejs.org) 22 or newer.
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open http://localhost:3000. The server restarts when you change server code. Refresh the page to see changes to the phone screens.
+Open http://localhost:3000. This runs a private copy on your computer, so you can't break the real game. Changes to the server restart it. Refresh the page to see changes to the phone screens.
 
-### Play on phones
+To try your copy on real phones (GPS needs an `https://` link), install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/), keep the game running, and run `npm run share` in a second terminal. Open the link it prints and create the game there.
 
-Phones only share GPS with `https://` pages, so use a tunnel. Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) (`brew install cloudflared` on a Mac), keep the game running, and in a second terminal run:
+### Put changes online
 
 ```bash
-npm run share
+npm test
+npm run deploy
 ```
 
-Open the `https://….trycloudflare.com` link it prints **on the host's phone or computer**, create the game there, and let everyone scan the QR code. The computer has to stay awake and online. Anyone with the link can open the site, so stop the tunnel when you are done.
+This updates the real site, so don't do it in the middle of a game. It works from a computer logged in to the Cloudflare account that owns the site (`npx wrangler login`).
 
-Games are kept in memory, so restarting the server ends every game.
+The game runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/). Each game is its own [Durable Object](https://developers.cloudflare.com/durable-objects/), which saves the game so a restart doesn't end it. Empty games are deleted after about 30 minutes.
 
 ### Test by yourself
 
@@ -58,14 +61,16 @@ Games are kept in memory, so restarting the server ends every game.
 | --- | --- |
 | `src/tasks.js` | The default task list. **Start here!** |
 | `src/game.js` | All the rules: roles, kills, reports, voting, winning |
-| `src/server.js` | Connects phones to games |
+| `src/game-server.js` | Connects phones to one game, and saves it |
+| `src/worker.js` | The front door: QR codes, and finding the right game |
 | `src/geo.js` | Distance between two phones |
 | `public/app.js` | The phone screens |
+| `public/connection.js` | Talks to the server, reconnects when signal drops |
 | `public/device.js` | GPS, alarm sound, vibration, keeping the screen on |
 | `public/style.css` | Colors and layout |
 | `test/` | Tests |
 
-**To add a new action** (like sabotage): write a method on `Room` in `src/game.js`, list it in `ACTIONS` in `src/server.js`, then add a button that calls `act('yourAction')` in `public/app.js`.
+**To add a new action** (like sabotage): write a method on `Room` in `src/game.js`, list it in `ACTIONS` in `src/game-server.js`, then add a button that calls `act('yourAction')` in `public/app.js`.
 
 **Keep secrets secret:** phones only get what `viewFor()` in `src/game.js` returns. If you add something hidden, don't put it in there for everyone.
 
@@ -88,4 +93,3 @@ Then open a pull request on GitHub so the other person can look before it is mer
 - QR codes at task stations, so you have to really be there
 - Special roles like sheriff or doctor
 - Player colors
-- Hosting it online so no computer has to stay on

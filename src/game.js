@@ -1,8 +1,9 @@
 // All the game rules live here. This file knows nothing about networking, so
 // it is easy to test: call methods on a Room, then look at room.viewFor(id).
-import { randomUUID } from 'node:crypto';
 import { distanceM } from './geo.js';
 import { DEFAULT_TASKS } from './tasks.js';
+
+const randomUUID = () => crypto.randomUUID();
 
 export const MIN_PLAYERS = 4;
 export const MAX_PLAYERS = 20;
@@ -52,6 +53,21 @@ export class Room {
     this.taskPool = DEFAULT_TASKS.map((name) => ({ id: randomUUID(), name }));
     this.meeting = null;
     this.result = null;
+  }
+
+  // ---------- Saving ----------
+
+  /** A plain copy of the whole game. It holds every secret, so never send it to a phone. */
+  save() {
+    const { now, players, ...rest } = this;
+    return structuredClone({ ...rest, players: [...players.values()] });
+  }
+
+  static load({ players, ...rest }, now = Date.now) {
+    const room = Object.assign(new Room(rest.code, now), rest);
+    // Nobody is connected right after a restart. Phones rejoin on their own.
+    room.players = new Map(players.map((p) => [p.id, { ...p, connected: false, lastSeen: now() }]));
+    return room;
   }
 
   // ---------- Joining and leaving ----------
@@ -383,13 +399,20 @@ export class Room {
 
   // ---------- Clock and views ----------
 
-  /** Called about once a second by the server. */
+  /** Called about once a second by the server. Returns true if something changed. */
   tick() {
-    if (this.meeting?.stage === 'voting' && this.now() >= this.meeting.endsAt) this.finishVoting();
+    let changed = false;
+    if (this.meeting?.stage === 'voting' && this.now() >= this.meeting.endsAt) {
+      this.finishVoting();
+      changed = true;
+    }
     const host = this.players.get(this.hostId);
     if (host && !host.connected && this.now() - host.lastSeen > HOST_TIMEOUT_MS) {
-      this.hostId = this.pickNewHost();
+      const next = this.pickNewHost();
+      changed ||= next !== this.hostId;
+      this.hostId = next;
     }
+    return changed;
   }
 
   /**

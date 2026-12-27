@@ -1,8 +1,8 @@
 // The phone screens. The server sends us a "view" (see viewFor in game.js),
 // and render() draws the whole screen from it.
+import { Connection } from './connection.js';
 import * as device from './device.js';
 
-const socket = io();
 const app = document.getElementById('app');
 const params = new URLSearchParams(location.search);
 // Add ?dev to the address to use several tabs as different players.
@@ -39,10 +39,10 @@ function toast(message) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 3500);
 }
 
-const request = (event, data) => new Promise((resolve) => socket.emit(event, data, resolve));
 async function act(type, data = {}) {
-  const reply = await request('act', { ...data, type });
-  if (!reply.ok) toast(reply.error);
+  const reply = await connection.send('act', { ...data, type });
+  // A lost location doesn't matter, the next one is seconds away.
+  if (!reply.ok && type !== 'position') toast(reply.error);
   return reply.ok;
 }
 
@@ -80,8 +80,8 @@ const hostName = () => view.players.find((p) => p.id === view.hostId)?.name ?? '
 
 // ---------- Joining ----------
 
-async function enter(event, data) {
-  const reply = await request(event, data);
+async function enter(attempt) {
+  const reply = await attempt;
   if (!reply.ok) return toast(reply.error);
   storage.setItem('session', JSON.stringify({ code: reply.code, token: reply.token }));
   storage.setItem('name', drafts.name);
@@ -89,6 +89,7 @@ async function enter(event, data) {
 
 function forgetGame() {
   storage.removeItem('session');
+  connection.close();
   view = null;
   sheet = null;
   confirming = null;
@@ -96,17 +97,7 @@ function forgetGame() {
   render();
 }
 
-socket.on('connect', async () => {
-  const session = JSON.parse(storage.getItem('session') ?? 'null');
-  if (session) {
-    const reply = await request('join', session);
-    if (!reply.ok) forgetGame();
-  }
-  render();
-});
-socket.on('disconnect', () => toast('Lost connection. Reconnecting…'));
-socket.on('removed', forgetGame);
-socket.on('state', (message) => {
+function onState(message) {
   const before = view;
   view = message.view;
   clockOffset = message.now - Date.now();
@@ -124,8 +115,22 @@ socket.on('state', (message) => {
   else device.stopGps();
   device.keepScreenOn();
   render();
+}
+
+const connection = new Connection(location.origin, {
+  state: onState,
+  removed: forgetGame,
+  offline: () => toast('Lost connection. Reconnecting…'),
 });
-document.addEventListener('visibilitychange', () => view && device.keepScreenOn());
+const savedSession = JSON.parse(storage.getItem('session') ?? 'null');
+if (savedSession) connection.resume(savedSession);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  connection.wake();
+  if (view) device.keepScreenOn();
+});
+window.addEventListener('online', () => connection.wake());
 document.addEventListener('click', device.unlockSound);
 
 // ---------- Screens ----------
@@ -135,7 +140,7 @@ function homeScreen() {
     h('h1', {}, '🚀 Real Life Among Us'),
     h('form', {
       class: 'card stack',
-      onsubmit: (e) => { e.preventDefault(); enter('join', { name: drafts.name, code: drafts.code }); },
+      onsubmit: (e) => { e.preventDefault(); enter(connection.join(drafts.code, drafts.name)); },
     },
       h('label', { htmlFor: 'draft-name' }, 'Your name'),
       draftInput('name', { maxLength: 16, autocomplete: 'off' }),
@@ -143,7 +148,7 @@ function homeScreen() {
       draftInput('code', { maxLength: 4, autocomplete: 'off', autocapitalize: 'characters' }),
       h('button', { class: 'primary big', type: 'submit' }, 'Join game')),
     h('p', { class: 'center dim' }, 'Nobody made a game yet?'),
-    h('button', { onclick: () => enter('create', { name: drafts.name }) }, 'Create a new game'),
+    h('button', { onclick: () => enter(connection.create(drafts.name)) }, 'Create a new game'),
   ];
 }
 

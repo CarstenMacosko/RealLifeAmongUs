@@ -155,3 +155,13 @@ test('play again returns everyone to a clean lobby', () => {
   assert.ok([...room.players.values()].every((p) => p.role === null && p.alive));
   room.start(host.id);
 });
+
+test('a saved game loads back exactly, with everyone offline', () => {
+  const { room, imposters: [imp], crew, wait } = setup();
+  wait(60);
+  room.kill(imp.id, crew[0].id);
+  const loaded = Room.load(JSON.parse(JSON.stringify(room.save())), room.now);
+  assert.ok([...loaded.players.values()].every((p) => !p.connected));
+  for (const p of room.players.values()) loaded.reconnect(p.token);
+  for (const id of room.players.keys()) assert.deepEqual(loaded.viewFor(id), room.viewFor(id));
+});

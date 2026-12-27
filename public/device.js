@@ -2,6 +2,7 @@
 
 let watchId = null;
 let lastFix = null;
+let lastSent = 0;
 export let gpsStatus = 'off'; // off | waiting | ok | denied | insecure
 export const gpsAccuracy = () => lastFix?.accuracy ?? null;
 
@@ -19,8 +20,10 @@ export function startGps(send, onChange) {
   watchId = navigator.geolocation.watchPosition(
     ({ coords }) => {
       lastFix = { lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy };
-      send(lastFix);
       set('ok');
+      if (Date.now() - lastSent < 1000) return; // once a second is plenty
+      lastSent = Date.now();
+      send(lastFix);
     },
     (err) => {
       if (err.code !== err.PERMISSION_DENIED) return; // brief signal loss, keep watching

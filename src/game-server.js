@@ -23,6 +23,7 @@ const ACTIONS = {
   answerKill: (room, id, d) => room.answerKill(id, d.wasTagged),
   completeTask: (room, id, d) => room.completeTask(id, d.taskId),
   report: (room, id, d) => room.report(id, d.playerId),
+  imDead: (room, id) => room.imDead(id),
   startVoting: (room, id) => room.startVoting(id),
   vote: (room, id, d) => room.vote(id, d.playerId),
   resume: (room, id) => room.resume(id),

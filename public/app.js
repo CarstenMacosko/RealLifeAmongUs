@@ -470,6 +470,10 @@ function secretSheet() {
   ];
 }
 
+/** Everyone alive sees this, so it doesn't give away the imposters. */
+const imDeadButton = () => view.me.alive
+  && confirmButton('im-dead', '👻 I was killed, but my phone missed it', {}, () => act('imDead'));
+
 function meetingScreen() {
   const { meeting, me } = view;
   const others = meeting.deadNames.filter((n) => n !== meeting.bodyName);
@@ -484,7 +488,8 @@ function meetingScreen() {
       h('p', { class: 'card center' }, 'Everybody come together. If you were killed, you can get up now.'),
       isHost()
         ? h('button', { class: 'primary big', onclick: () => act('startVoting') }, 'Everyone is here, start voting')
-        : h('p', { class: 'center dim' }, `${hostName()} starts the vote when everyone is here`)];
+        : h('p', { class: 'center dim' }, `${hostName()} starts the vote when everyone is here`),
+      imDeadButton()];
   }
 
   if (meeting.stage !== 'result') return meeting.stage === 'voting' ? votingBoard() : votesBoard();
@@ -510,6 +515,9 @@ function meetingScreen() {
 const MEGAPHONE = '<svg viewBox="0 0 48 40"><path d="M4 15h9L38 4v32L13 25H4ZM14 26l4 11h6l-4-9" fill="#c3cedb" stroke="#26364d" stroke-width="3" stroke-linejoin="round"/><path d="M38 14q6 6 0 12" fill="none" stroke="#26364d" stroke-width="3" stroke-linecap="round"/></svg>';
 const DEAD_MARK = '<svg viewBox="0 0 40 40"><path d="M7 7l26 26M33 7L7 33" stroke="#d3222c" stroke-width="7" stroke-linecap="round"/></svg>';
 
+// Cracked ice, for whoever died since the last meeting.
+const CRACKS = '<svg viewBox="0 0 160 66" preserveAspectRatio="none"><path d="M142 13L122 0M142 13L160 4M142 13L160 34M142 13L136 40L144 66M142 13L104 9L78 0M104 9L92 0M136 40L160 52M136 40L108 58L60 66M108 58L100 66M151 24L138 30M124 11L128 0" fill="none" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/><path d="M142 13l-9-4 3 11 8 5 7-8z" fill="#fff" opacity=".85"/></svg>';
+
 function badge(className, label, html) {
   const el = h('span', { class: `badge ${className}`, role: 'img', ariaLabel: label });
   el.innerHTML = html;
@@ -521,9 +529,12 @@ const boardPlayers = () => [...view.players].sort((a, b) => a.knownDead - b.know
 
 /** One player on the board. `extra` goes under their name. */
 function boardCard(p, { onPick, extra, showVoted } = {}) {
+  // Dead people who died before this meeting only get the red X.
+  const justKilled = p.knownDead && view.meeting.deadNames.includes(p.name);
   const inside = [
+    justKilled && badge('cracks', 'Cracked ice', CRACKS),
     face(p),
-    h('span', { class: 'who' }, p.name),
+    h('span', { class: 'who' }, p.name, justKilled && h('small', {}, 'Just killed')),
     p.knownDead && badge('killed', 'Dead', DEAD_MARK),
     p.id === view.meeting.callerId && badge('caller', 'Reported the body', MEGAPHONE),
     showVoted && view.meeting.votedIds.includes(p.id) && h('span', { class: 'voted' }, 'I voted'),
@@ -544,7 +555,7 @@ function votingBoard() {
   const { meeting, me } = view;
   const canVote = me.alive && !meeting.myVote;
   const pick = (target) => () => { voteFor = target; render(); };
-  return [
+  return [h('div', { class: 'tablet' },
     h('h1', {}, 'Who Is The Imposter?'),
     h('p', { class: 'center' }, !me.alive ? "Dead players can't vote or talk" : canVote ? 'Tap a name, then confirm your vote' : 'Vote locked in. Waiting for everyone else'),
     h('div', { class: 'seats' }, boardPlayers().map((p) => boardCard(p, {
@@ -556,8 +567,8 @@ function votingBoard() {
       canVote && (voteFor === 'skip'
         ? h('div', { class: 'skipping' }, h('strong', {}, 'Skip?'), confirmVote('skip', 'Confirm skipping your vote', '✓ Skip'))
         : h('button', { class: 'skip', onclick: pick('skip') }, 'Skip vote')),
-      h('span', { class: 'ends' }, 'Voting ends in: ', h('b', { 'data-until': meeting.endsAt, 'data-plain': 1 }, plainSeconds(meeting.endsAt)))),
-  ];
+      h('span', { class: 'ends' }, 'Voting ends in: ', h('b', { 'data-until': meeting.endsAt, 'data-plain': 1 }, plainSeconds(meeting.endsAt))))),
+  imDeadButton()];
 }
 
 /** How many votes to show by now. The timing matches "vote-in" in style.css. */
@@ -578,15 +589,14 @@ function votesBoard() {
       return el;
     }));
   };
-  return [
+  return [h('div', { class: 'tablet' },
     h('h1', {}, 'Voting Results'),
     h('div', { class: 'stack', style: `--ago:${Date.now() - votesShownAt}ms` },
       h('div', { class: 'seats' }, boardPlayers().map((p) => boardCard(p, { extra: thumbsFor(p.id) }))),
       h('div', { class: 'seat skipped' }, h('strong', {}, 'Skipped voting'), thumbsFor('skip')),
       voted.length === 0 && h('p', { class: 'center' }, 'Nobody voted')),
     h('div', { class: 'board-foot' },
-      h('span', { class: 'ends' }, 'Proceeding in: ', h('b', { 'data-until': endsAt, 'data-plain': 1 }, plainSeconds(endsAt)))),
-  ];
+      h('span', { class: 'ends' }, 'Proceeding in: ', h('b', { 'data-until': endsAt, 'data-plain': 1 }, plainSeconds(endsAt)))))];
 }
 
 function endedScreen() {

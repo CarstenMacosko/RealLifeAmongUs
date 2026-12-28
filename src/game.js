@@ -423,6 +423,22 @@ export class Room {
     };
   }
 
+  /**
+   * For someone who was killed in real life, but whose kill never got tapped in:
+   * without this, the game thinks they are alive and lets them vote.
+   */
+  imDead(id) {
+    const player = this.requireAlive(id);
+    check(['gather', 'voting'].includes(this.meeting?.stage), 'You can only do that in a meeting');
+    check(player.role === 'crewmate', 'Imposters cannot be killed');
+    player.alive = false;
+    player.knownDead = true;
+    this.meeting.deadNames.push(player.name);
+    delete this.meeting.votes[id];
+    this.checkWin();
+    this.finishVotingIfDone();
+  }
+
   startVoting(id) {
     this.requireHost(id);
     check(this.meeting?.stage === 'gather', 'Voting has already started');

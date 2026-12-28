@@ -343,3 +343,17 @@ test('private locations replace the public ones, matched by task name', () => {
   assert.equal(first.location, 'Secret spot');
   assert.equal(second.location, before);
 });
+
+test('someone whose kill was never tapped in can say so in the meeting', () => {
+  const { room, host, findBody, crew, imposters: [imp] } = setup({ players: 7 });
+  findBody();
+  room.startVoting(host.id);
+  room.vote(crew[1].id, imp.id);
+  room.imDead(crew[1].id);
+  const view = room.viewFor(crew[1].id);
+  assert.equal(view.me.alive, false);
+  assert.deepEqual(view.meeting.votedIds, [], 'their vote is taken back');
+  assert.ok(view.meeting.deadNames.includes(crew[1].name));
+  assert.throws(() => room.vote(crew[1].id, 'skip'), /dead/);
+  assert.throws(() => room.imDead(imp.id), /cannot be killed/);
+});

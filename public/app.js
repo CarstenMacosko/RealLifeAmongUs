@@ -458,6 +458,10 @@ function secretSheet() {
   ];
 }
 
+/** Everyone alive sees this, so it doesn't give away the imposters. */
+const imDeadButton = () => view.me.alive
+  && confirmButton('im-dead', '👻 I was killed, but my phone missed it', {}, () => act('imDead'));
+
 function meetingScreen() {
   const { meeting, me } = view;
   const others = meeting.deadNames.filter((n) => n !== meeting.bodyName);
@@ -472,7 +476,8 @@ function meetingScreen() {
       h('p', { class: 'card center' }, 'Everybody come together. If you were killed, you can get up now.'),
       isHost()
         ? h('button', { class: 'primary big', onclick: () => act('startVoting') }, 'Everyone is here, start voting')
-        : h('p', { class: 'center dim' }, `${hostName()} starts the vote when everyone is here`)];
+        : h('p', { class: 'center dim' }, `${hostName()} starts the vote when everyone is here`),
+      imDeadButton()];
   }
 
   if (meeting.stage === 'voting') {
@@ -484,7 +489,8 @@ function meetingScreen() {
         confirmButton(`vote-${p.id}`,
           `${p.name}${meeting.votedIds.includes(p.id) ? ' (voted)' : ''}${meeting.myVote === p.id ? ' 👈' : ''}`,
           { class: 'big', disabled: !canVote }, () => act('vote', { playerId: p.id }))),
-      confirmButton('vote-skip', `Skip vote${meeting.myVote === 'skip' ? ' 👈' : ''}`, { disabled: !canVote }, () => act('vote', { playerId: 'skip' }))];
+      confirmButton('vote-skip', `Skip vote${meeting.myVote === 'skip' ? ' 👈' : ''}`, { disabled: !canVote }, () => act('vote', { playerId: 'skip' })),
+      imDeadButton()];
   }
 
   const { outcome } = meeting;
@@ -498,7 +504,7 @@ function meetingScreen() {
     // Comes in after the vote-out scene, so it doesn't spoil it.
     h('div', { class: outcome.ejectedName ? 'stack after-vote' : 'stack', style: `--ago:${Date.now() - votedOutAt}ms` },
       h('div', { class: 'card' },
-        h('h2', {}, 'Votes'),
+        h('h2', {}, 'Votes against'),
         outcome.tally.length
           ? outcome.tally.map((t) => h('div', { class: 'row' }, h('span', { class: 'grow' }, t.name), h('strong', {}, String(t.votes))))
           : h('p', { class: 'dim' }, 'Nobody voted')),

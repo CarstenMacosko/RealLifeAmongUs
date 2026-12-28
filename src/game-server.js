@@ -107,6 +107,7 @@ export class GameServer extends DurableObject {
     if (event === 'create') {
       if (this.room) throw new GameError('Please try again');
       const room = new Room(code);
+      room.usePrivateLocations(this.privateLocations());
       player = room.join(data.name); // throws if the name is bad
       this.room = room;
     } else {
@@ -123,6 +124,16 @@ export class GameServer extends DurableObject {
     }
     phone.playerId = player.id;
     return { code, token: player.token };
+  }
+
+  /** A Cloudflare secret, so names of family members stay out of the public code. */
+  privateLocations() {
+    try {
+      return JSON.parse(this.env.PRIVATE_LOCATIONS || '{}');
+    } catch {
+      console.error('PRIVATE_LOCATIONS is not valid JSON');
+      return {};
+    }
   }
 
   /** Tell the phones in a scan when to chirp. Their screens don't show it. */

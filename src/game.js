@@ -182,6 +182,12 @@ export class Room {
     this.taskPool.push({ id: randomUUID(), name, location: cleanText(rawLocation, 30) });
   }
 
+  /** Locations we keep out of the public code: { 'task name': 'location' }. */
+  usePrivateLocations(byTaskName) {
+    for (const task of this.taskPool) {
+      if (Object.hasOwn(byTaskName, task.name)) task.location = cleanText(byTaskName[task.name], 30);
+    }
+  }
   setTaskLocation(id, taskId, rawLocation) {
     this.requireHost(id);
     this.requirePhase('lobby');

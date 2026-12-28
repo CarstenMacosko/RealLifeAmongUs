@@ -2,6 +2,10 @@
 // Each task says what to do and where to do it. The host can also change
 // tasks and locations in the lobby, but only this list is kept for new games.
 //
+// This file is public. Locations with people's names in them are kept in a
+// Cloudflare secret instead: see "Private locations" in the README. They are
+// matched by task name, so if you rename such a task, update the secret too.
+//
 // A task with a `game` is finished by winning a minigame on the phone. The
 // minigames are listed in MINIGAMES in public/app.js.
 export const DEFAULT_TASKS = [

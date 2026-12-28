@@ -56,6 +56,16 @@ This updates the real site, so don't do it in the middle of a game. It works fro
 
 The game runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/). Each game is its own [Durable Object](https://developers.cloudflare.com/durable-objects/), which saves the game so a restart doesn't end it. Empty games are deleted after about 30 minutes.
 
+### Private locations
+
+The code is public, so locations with people's names in them live in a Cloudflare secret called `PRIVATE_LOCATIONS`. It replaces the location of any task with the same name:
+
+```json
+{ "Count screwdrivers": "Somebody's workbench" }
+```
+
+Set it with `npx wrangler secret put PRIVATE_LOCATIONS`. For your own computer, put it in a file called `.dev.vars`, which git ignores.
+
 ### Test by yourself
 
 - Add `?dev` to the address (http://localhost:3000/?dev) and each tab can be a different player.

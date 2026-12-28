@@ -334,3 +334,12 @@ test('the game starts with a countdown, and the kill cooldown begins after it', 
   wait(1);
   room.startScan(imp.id);
 });
+
+test('private locations replace the public ones, matched by task name', () => {
+  const { room } = setup({ start: false });
+  const [first, second] = room.taskPool;
+  const before = second.location;
+  room.usePrivateLocations({ [first.name]: 'Secret spot', 'No such task': 'Nowhere' });
+  assert.equal(first.location, 'Secret spot');
+  assert.equal(second.location, before);
+});

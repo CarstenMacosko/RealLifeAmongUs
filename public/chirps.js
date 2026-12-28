@@ -57,8 +57,9 @@ async function calibrate() {
 
 async function chirpAndListen({ role, sound, chirpAt, seconds }, startsInSec) {
   const at = chirpAt.map((t) => t + startsInSec);
-  const recording = audio.record(seconds + startsInSec);
-  audio.play(role, sound, at.map((t) => t - ownDelay));
+  const now = audio.now;
+  const recording = audio.record(seconds + startsInSec, now);
+  audio.play(role, sound, at.map((t) => t - ownDelay), now);
   const { own, heard } = await analyzeInBackground({
     recording: await recording, sampleRate: audio.sampleRate, role, sound, chirpAt: at,
   });

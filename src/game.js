@@ -11,6 +11,7 @@ const randomUUID = () => crypto.randomUUID();
 
 export const MIN_PLAYERS = 4;
 export const MAX_PLAYERS = 20;
+const COUNTDOWN_MS = 5_000; // shown on every phone when the host starts the game
 const KILL_WINDOW_MS = 5_000; // after a scan, how long the imposter has to pick someone
 const KILL_WINDOW_GRACE_MS = 500; // forgives a slow connection
 const SCAN_LEAD_MS = 500; // time for the orders to reach every phone
@@ -60,6 +61,7 @@ export class Room {
     this.taskPool = DEFAULT_TASKS.map((task) => ({ id: randomUUID(), ...task }));
     this.meeting = null;
     this.result = null;
+    this.startsAt = 0; // when the countdown ends
     this.scan = null; // the chirp scan going on right now, if any
   }
 
@@ -111,7 +113,7 @@ export class Room {
       tasks: [],
       killReadyAt: 0,
       taggedUntil: null, // an imposter says they killed us, and we have until then to answer
-      scanResult: null, // imposters only: { targets: [{ id, name, meters }], until, deaf }
+      scanResult: null, // imposters only: { targets: [{ id, name, meters }], until, problem }
       lastKill: null, // imposters only: { victimId, name, status: 'waiting' | 'confirmed' | 'denied' }
       reportReadyAt: 0,
     };
@@ -220,6 +222,8 @@ export class Room {
     }
     this.result = null;
     this.beginPlaying();
+    this.startsAt = this.now() + COUNTDOWN_MS;
+    for (const p of players) p.killReadyAt += COUNTDOWN_MS;
   }
 
   // ---------- Playing ----------
@@ -281,7 +285,8 @@ export class Room {
     killer.scanResult = {
       targets,
       until: targets.length ? this.now() + KILL_WINDOW_MS : null,
-      deaf: !heard?.own.some((time) => time !== null), // their phone can't even hear itself
+      // 'paused': their phone sent nothing back. 'silent': it couldn't even hear itself.
+      problem: !heard?.own.length ? 'paused' : heard.own.every((time) => time === null) ? 'silent' : null,
     };
   }
 
@@ -539,6 +544,7 @@ export class Room {
     return {
       code: this.code,
       phase: this.phase,
+      startsAt: this.startsAt,
       hostId: this.hostId,
       settings: this.settings,
       settingLimits: SETTING_LIMITS,

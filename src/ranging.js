@@ -23,17 +23,17 @@ const SYNC_ERROR_SEC = 0.04; // how far off a phone's timing usually is, at most
 const AGREE_SEC = 0.004;
 const AGREE_M = 0.6;
 
-function shuffle(list) {
+function shuffle(list, random) {
   const out = [...list];
   for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(random() * (i + 1));
     [out[i], out[j]] = [out[j], out[i]];
   }
   return out;
 }
 
 /** Who chirps when, in seconds: { seconds, hunter: [...], targets: { id: [...] } } */
-export function planChirps(targetIds) {
+export function planChirps(targetIds, random = Math.random) {
   const rounds = targetIds.length <= 12 ? 3 : 2;
   const roundSec = Math.max(MIN_ROUND_SEC, AFTER_HUNTER_SEC + targetIds.length * SLOT_SEC);
   const plan = { seconds: 0, hunter: [], targets: Object.fromEntries(targetIds.map((id) => [id, []])) };
@@ -41,7 +41,7 @@ export function planChirps(targetIds) {
     const start = START_SEC + round * roundSec;
     plan.hunter.push(start);
     // A new order each round, so two chirps that overlap once don't overlap again.
-    shuffle(targetIds).forEach((id, slot) => plan.targets[id].push(start + AFTER_HUNTER_SEC + slot * SLOT_SEC));
+    shuffle(targetIds, random).forEach((id, slot) => plan.targets[id].push(start + AFTER_HUNTER_SEC + slot * SLOT_SEC));
   }
   plan.seconds = START_SEC + rounds * roundSec + TAIL_SEC;
   return plan;

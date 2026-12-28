@@ -38,11 +38,15 @@ export class PhoneAudio {
     return this.context?.state === 'running' && this.stream?.getAudioTracks()[0]?.readyState === 'live' && this.#newest > 0;
   }
 
-  play(role, band, delaysSec) {
+  /** The time on the audio clock. Playing and recording both count from it, so lag can't shift them. */
+  get now() {
+    return this.context.currentTime;
+  }
+
+  play(role, band, delaysSec, now) {
     const chirp = makeChirp(role, band, this.sampleRate).re;
     const buffer = this.context.createBuffer(1, chirp.length, this.sampleRate);
     buffer.copyToChannel(Float32Array.from(chirp), 0);
-    const now = this.context.currentTime;
     for (const delay of delaysSec) {
       const source = this.context.createBufferSource();
       source.buffer = buffer;
@@ -51,9 +55,9 @@ export class PhoneAudio {
     }
   }
 
-  /** Record from now on. Short gaps become silence, so one hiccup can't ruin a scan. */
-  async record(seconds) {
-    const from = this.#newest;
+  /** Record, starting at a time on the audio clock. Short gaps become silence, so one hiccup can't ruin a scan. */
+  async record(seconds, now) {
+    const from = Math.round(now * this.sampleRate);
     const length = Math.round(seconds * this.sampleRate);
     const deadline = performance.now() + (seconds + 1.5) * 1000;
     while (this.#newest < from + length) {

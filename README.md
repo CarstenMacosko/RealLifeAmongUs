@@ -7,12 +7,12 @@ A real-life hidden-role game for a group, like Among Us in the snow. Everyone is
 ## How to play
 
 1. One person creates a game. Everyone else scans the QR code or types the 4-letter code. Allow the microphone, turn the volume **all the way up**, and disconnect Bluetooth.
-2. The host picks the settings, edits the task list, and starts the game (4 to 20 players).
+2. The host picks the settings, edits the task list, and starts the game (4 to 20 players). Every phone counts down from 5.
 3. Tap **My secret role** to see if you are a crewmate or an imposter. Hide your screen!
 4. **Crewmates** go to the 📍 spot shown for each task, do it for real, and mark it done. Nobody checks, so play fair! **Go fishing** is a minigame on your phone: cast, wait, and tap fast when a fish bites.
 5. **Imposters** get within 3 meters of someone, open **My secret role**, and tap **Kill someone close by**. After about 4 seconds of chirps, they see who is in range and have 5 seconds to pick someone. Then the kill cooldown starts. Imposters also see a fake task list with locations, so they can pretend. It never moves the progress bar.
 6. If your phone says you were killed, lie down right away and stay quiet.
-7. If you find a body, tap **Report a dead body**. Everyone meets up, talks, and votes on who to send out into the snow. This is the only way to start a meeting.
+7. If you find a body, tap **Report a dead body**. Everyone meets up, talks, and votes on who to throw out of the hot tub. This is the only way to start a meeting.
 
 Crewmates win by finishing every task or voting out all the imposters. Imposters win when there are as many of them as crewmates. Dead crewmates can still finish their tasks once their body has been found.
 
@@ -73,6 +73,8 @@ The game runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/
 | `src/worker.js` | The front door: QR codes, and finding the right game |
 | `public/app.js` | The phone screens |
 | `public/fishing.js` | The fishing minigame |
+| `public/scenes.js` | The animations for being killed and being voted out |
+| `public/meeting.mp3` | Plays when a body is reported |
 | `public/connection.js` | Talks to the server, reconnects when signal drops |
 | `public/chirps.js` | Chirps and listens during a scan |
 | `public/dsp.js` | Makes chirps and finds them in a recording |

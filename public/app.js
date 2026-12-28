@@ -4,6 +4,7 @@ import { Connection } from './connection.js';
 import * as chirps from './chirps.js';
 import * as device from './device.js';
 import { closeFishing, openFishing } from './fishing.js';
+import { killedScene, votedOutScene } from './scenes.js';
 
 const app = document.getElementById('app');
 const params = new URLSearchParams(location.search);
@@ -15,6 +16,8 @@ let clockOffset = 0; // server time minus this phone's time
 let sheet = null; // open overlay: null | 'secret' | 'report'
 let confirming = null; // the button waiting for a second tap
 let confirmTimer;
+let killedAt = 0; // when this phone found out, for the ghost animation
+let votedOutAt = 0; // when this phone saw the vote end, for the vote-out animation
 let pickByName = false; // the imposter opened the backup way to kill
 const drafts = { name: storage.getItem('name') ?? '', code: params.get('room') ?? '', task: '', location: '' };
 
@@ -147,6 +150,12 @@ function onState(message) {
     sheet = null;
     confirming = null;
     device.quietBuzz();
+  }
+  if (view.meeting?.stage === 'result' && before?.meeting?.stage === 'voting') votedOutAt = Date.now();
+  if (view.me.isBody && before && !before.me.isBody) {
+    killedAt = Date.now();
+    sheet = null;
+    if (!before.me.taggedUntil) device.quietBuzz(); // a tagged phone has buzzed already
   }
   if (view.phase !== 'playing' || view.me.taggedUntil || view.me.isBody) closeFishing();
   device.keepScreenOn();
@@ -317,7 +326,16 @@ function progressCard() {
 
 // Imposters and crewmates see the same main screen, so a glance at someone's
 // phone gives nothing away. Everything secret is behind "My secret role".
+/** 5, 4, 3, 2, 1 on every phone. The timer at the bottom of this file keeps it going. */
+function countdownScreen() {
+  return [h('div', { class: 'full countdown' },
+    h('p', {}, 'The game starts in'),
+    h('div', { class: 'count', 'data-count': view.startsAt }, String(secondsLeft(view.startsAt))),
+    h('p', {}, 'Hide your screen! Then tap My secret role to see if you are a crewmate or an imposter.'))];
+}
+
 function playingScreen() {
+  if (secondsLeft(view.startsAt) > 0) return countdownScreen();
   const { me } = view;
   if (me.taggedUntil) {
     return [h('div', { class: 'full' },
@@ -330,7 +348,7 @@ function playingScreen() {
   }
   if (me.isBody) {
     return [h('div', { class: 'full' },
-      h('div', { class: 'emoji' }, '🥶'),
+      killedScene(killedAt),
       h('h1', {}, 'You were killed'),
       h('p', {}, 'An imposter froze you solid.'),
       h('p', {}, 'Lie down right where you are and stay quiet.'),
@@ -391,9 +409,10 @@ function scanControls({ scanning, scanResult }) {
     ];
   }
   return [
-    scanResult && !scanResult.until && h('p', { class: 'card center' }, scanResult.deaf
-      ? 'Your phone could not hear its own chirp. Turn the volume all the way up, turn off Bluetooth, and try again.'
-      : `Nobody found within ${view.settings.killRangeM} m. Get closer and try again.`),
+    scanResult && !scanResult.until && h('p', { class: 'card center' }, {
+      silent: 'Your phone could not hear its own chirp. Turn the volume all the way up, turn off Bluetooth, and try again.',
+      paused: 'Your phone paused the microphone. Keep the game open on your screen and try again.',
+    }[scanResult.problem] ?? `Nobody found within ${view.settings.killRangeM} m. Get closer and try again.`),
     h('button', { class: 'kill big', onclick: () => act('scan') }, '🧊 Kill someone close by'),
   ];
 }
@@ -470,18 +489,22 @@ function meetingScreen() {
 
   const { outcome } = meeting;
   return [
-    h('div', { class: 'full' },
-      h('h1', {}, outcome.ejectedName ? `${outcome.ejectedName} was sent out into the snow` : 'Nobody was sent out into the snow'),
-      outcome.wasImposter !== null && h('p', {}, outcome.wasImposter ? 'They were an imposter.' : 'They were not an imposter.'),
-      outcome.tied && h('p', { class: 'dim' }, 'The vote was tied.')),
-    h('div', { class: 'card' },
-      h('h2', {}, 'Votes'),
-      outcome.tally.length
-        ? outcome.tally.map((t) => h('div', { class: 'row' }, h('span', { class: 'grow' }, t.name), h('strong', {}, String(t.votes))))
-        : h('p', { class: 'dim' }, 'Nobody voted')),
-    isHost()
-      ? h('button', { class: 'primary big', onclick: () => act('resume') }, 'Keep playing')
-      : h('p', { class: 'center dim' }, `Waiting for ${hostName()} to continue`),
+    outcome.ejectedName
+      ? votedOutScene(votedOutAt, `${outcome.ejectedName} was voted out of the hot tub`,
+        outcome.wasImposter === null ? '' : `${outcome.ejectedName} was ${outcome.wasImposter ? '' : 'not '}an imposter.`)
+      : h('div', { class: 'full' },
+        h('h1', {}, 'Nobody was voted out of the hot tub'),
+        outcome.tied && h('p', { class: 'dim' }, 'The vote was tied.')),
+    // Comes in after the vote-out scene, so it doesn't spoil it.
+    h('div', { class: outcome.ejectedName ? 'stack after-vote' : 'stack', style: `--ago:${Date.now() - votedOutAt}ms` },
+      h('div', { class: 'card' },
+        h('h2', {}, 'Votes'),
+        outcome.tally.length
+          ? outcome.tally.map((t) => h('div', { class: 'row' }, h('span', { class: 'grow' }, t.name), h('strong', {}, String(t.votes))))
+          : h('p', { class: 'dim' }, 'Nobody voted')),
+      isHost()
+        ? h('button', { class: 'primary big', onclick: () => act('resume') }, 'Keep playing')
+        : h('p', { class: 'center dim' }, `Waiting for ${hostName()} to continue`)),
   ];
 }
 
@@ -548,6 +571,7 @@ function render() {
   }
 }
 
+let lastCount = null; // the last countdown number that beeped
 setInterval(() => {
   let finished = false;
   for (const el of document.querySelectorAll('[data-until]')) {
@@ -557,8 +581,20 @@ setInterval(() => {
       finished ||= text === '0:00';
     }
   }
+  const count = document.querySelector('[data-count]');
+  if (count) {
+    const left = String(secondsLeft(Number(count.dataset.count)));
+    if (left !== lastCount) device.countdownBeep(left === '0');
+    if (left === '0') finished = true;
+    else if (left !== count.textContent) {
+      const next = count.cloneNode(); // a new element, so it pops in again
+      next.textContent = left;
+      count.replaceWith(next);
+    }
+    lastCount = left;
+  }
   if (finished) render(); // turns cooled-down buttons back on
-}, 250);
+}, 100);
 
 // Falling snow. It lives outside #app, so redrawing never restarts it.
 const random = (min, max) => min + Math.random() * (max - min);

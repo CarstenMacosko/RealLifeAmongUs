@@ -99,3 +99,59 @@ body.is-body #snow { display: none; }
 @keyframes swim { from { transform: translate(370px, 350px); } to { transform: translate(-90px, 310px); } }
 @keyframes leap { from { transform: translateY(170px) scale(.5); } }
 @media (prefers-reduced-motion: reduce) { .fishing * { animation: none !important; } }
+
+/* Getting killed: frost flashes, the snowman shivers and freezes, then its ghost rises.
+   --ago is how long ago it started, so a redraw picks up where it left off. */
+.killed-scene { height: min(50vh, 400px); }
+.killed-scene svg { width: 100%; height: 100%; overflow: visible; }
+.killed-scene::before { content: ""; position: fixed; inset: 0; z-index: 4; background: #fff; pointer-events: none; opacity: 0; animation: frost .9s ease-out calc(0ms - var(--ago)) backwards; }
+.killed-scene .snowman { transform-origin: 150px 306px; animation: shiver .12s linear calc(300ms - var(--ago)) 10, slump .5s ease-in calc(1700ms - var(--ago)) both; }
+.killed-scene .ice { transform-origin: 150px 306px; animation: freeze 1.1s ease-out calc(500ms - var(--ago)) both; }
+.killed-scene .eyes-open { animation: vanish 1ms calc(1600ms - var(--ago)) both; }
+.killed-scene .eyes-shut { animation: appear 1ms calc(1600ms - var(--ago)) both; }
+.killed-scene .ghost { transform-origin: 150px 0; animation: rise 2.2s cubic-bezier(.2, .7, .3, 1) calc(2000ms - var(--ago)) both; }
+.killed-scene .ghost-float { animation: hover 2.4s ease-in-out calc(4200ms - var(--ago)) infinite alternate; }
+@keyframes frost { from { opacity: 1; } }
+@keyframes shiver { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+@keyframes slump { to { transform: rotate(5deg); } }
+@keyframes freeze { from { opacity: 0; transform: scaleY(.1); } }
+@keyframes vanish { to { opacity: 0; } }
+@keyframes appear { from { opacity: 0; } }
+@keyframes rise {
+  0% { opacity: 0; transform: translateY(215px) scale(.35); }
+  35% { opacity: .9; transform: translate(-16px, 130px) scale(.65); }
+  70% { transform: translate(13px, 45px) scale(.9); }
+}
+@keyframes hover { to { transform: translate(7px, -11px); } }
+@media (prefers-reduced-motion: reduce) {
+  .killed-scene, .killed-scene * { animation: none !important; }
+  .killed-scene::before { animation: none; }
+  .killed-scene .eyes-open { opacity: 0; }
+}
+
+/* Getting voted out: the text is uncovered right where the snowman passes. */
+.voted-scene {
+  --cross: 4.5s linear calc(600ms - var(--ago)) both;
+  position: relative; height: 62vh; margin: 0 -16px; padding: 0 24px; overflow: hidden; text-align: center;
+  display: flex; flex-direction: column; justify-content: center; gap: 18px;
+}
+.voted-scene h1, .voted-scene p { margin-inline: -24px; padding-inline: 24px; overflow-wrap: anywhere; }
+.voted-scene h1 { animation: uncover var(--cross); }
+.voted-scene p { font-size: 22px; min-height: 1.45em; animation: appear .6s calc(5.6s - var(--ago)) both; }
+.voted-scene .flight { position: absolute; inset: 0; pointer-events: none; animation: cross var(--cross); }
+.voted-scene svg { position: absolute; left: -75px; top: calc(50% - 107px); width: 150px; animation: tumble 1.8s linear calc(600ms - var(--ago)) 3; }
+.after-vote { animation: appear .6s calc(6.6s - var(--ago)) both; }
+@keyframes cross { from { transform: translateX(-110px); } to { transform: translateX(calc(100% + 110px)); } }
+/* The edge trails 35px behind the middle of the snowman, so it stays hidden behind him. */
+@keyframes uncover { from { clip-path: inset(0 calc(100% + 145px) 0 0); } to { clip-path: inset(0 -75px 0 0); } }
+@keyframes tumble { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .voted-scene, .voted-scene *, .after-vote { animation: none !important; }
+  .voted-scene .flight { display: none; }
+}
+
+/* The countdown when the host starts the game. */
+.countdown p { font-size: 22px; font-weight: 650; }
+.count { font: 800 min(52vw, 260px)/1 var(--round); text-shadow: 0 8px 0 #5b9ed0; font-variant-numeric: tabular-nums; animation: pop .45s cubic-bezier(.2, 1.5, .5, 1); }
+@keyframes pop { from { opacity: 0; transform: scale(1.9); } }
+@media (prefers-reduced-motion: reduce) { .count { animation: none; } }

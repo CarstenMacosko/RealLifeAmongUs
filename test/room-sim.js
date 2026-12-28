@@ -12,7 +12,7 @@ const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
  */
 export function scan(people, { band = 'silent', echo = 0.5 } = {}) {
   const ids = Object.keys(people).filter((id) => id !== 'hunter');
-  const plan = planChirps(ids);
+  const plan = planChirps(ids, random);
   const phones = Object.entries(people).map(([id, p]) => ({
     id, rate: 48000, lost: 0, ...p,
     role: id === 'hunter' ? 'hunter' : 'target',

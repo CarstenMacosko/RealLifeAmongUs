@@ -46,7 +46,7 @@ test('needs enough players, and only the host can start', () => {
 test('kills respect the cooldown', () => {
   const { kill, imposters: [imp], crew, wait } = setup({ killCooldownSec: 30 });
   assert.throws(() => kill(imp, crew[0]), /cooling down/);
-  wait(30);
+  wait(35); // the countdown, then the cooldown
   kill(imp, crew[0]);
   assert.equal(crew[0].alive, false);
   assert.throws(() => kill(imp, crew[1]), /cooling down/);
@@ -264,6 +264,7 @@ test('a scan finds players in range, and killing one is instant', () => {
   assert.throws(() => room.kill(imp.id, silent.id), /got away/);
   room.kill(imp.id, near.id);
   assert.equal(near.isBody, true);
+  assert.equal(room.viewFor(near.id).me.taggedUntil, null, 'they are not asked to confirm');
   assert.throws(() => room.startScan(imp.id), /cooling down/);
 });
 
@@ -285,10 +286,13 @@ test('a scan with nobody close says so, and can be repeated', () => {
   const { room, imposters: [imp], crew: [victim] } = setupScan();
   room.startScan(imp.id);
   reportScan(room, { [victim.id]: 6 });
-  assert.deepEqual(room.viewFor(imp.id).imposter.scanResult, { targets: [], until: null, deaf: false });
+  assert.deepEqual(room.viewFor(imp.id).imposter.scanResult, { targets: [], until: null, problem: null });
   room.startScan(imp.id);
   for (const id of [...Object.keys(room.scan.plan.targets), imp.id]) room.scanReport(id, { scanId: room.scan.id });
-  assert.equal(room.viewFor(imp.id).imposter.scanResult.deaf, true, 'their own phone heard nothing');
+  assert.equal(room.viewFor(imp.id).imposter.scanResult.problem, 'paused', 'their own phone sent nothing');
+  room.startScan(imp.id);
+  for (const id of [...Object.keys(room.scan.plan.targets), imp.id]) room.scanReport(id, { scanId: room.scan.id, own: [null, null, null], heard: [] });
+  assert.equal(room.viewFor(imp.id).imposter.scanResult.problem, 'silent', 'their own phone heard nothing');
 });
 
 test('a scan does not wait forever for a phone that never answers', () => {
@@ -318,4 +322,15 @@ test('scan rules: imposters only, microphone on, one at a time, and meetings can
   room.answerKill(crew[2].id, true);
   room.report(crew[1].id, crew[2].id);
   assert.equal(room.scan, null);
+});
+
+test('the game starts with a countdown, and the kill cooldown begins after it', () => {
+  const { room, host, imposters: [imp], wait } = setup({ killCooldownSec: 30 });
+  assert.equal(room.viewFor(host.id).startsAt - room.now(), 5000);
+  assert.equal(room.viewFor(imp.id).imposter.killReadyAt - room.now(), 35_000);
+  wait(34);
+  room.setMic(imp.id, true);
+  assert.throws(() => room.startScan(imp.id), /cooling down/);
+  wait(1);
+  room.startScan(imp.id);
 });

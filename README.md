@@ -83,6 +83,7 @@ Set it with `npx wrangler secret put PRIVATE_LOCATIONS`. For your own computer, 
 | `src/worker.js` | The front door: QR codes, and finding the right game |
 | `public/app.js` | The phone screens |
 | `public/fishing.js` | The fishing minigame |
+| `public/hats.js` | Hat colors, and drawing each player's snowman and vote |
 | `public/scenes.js` | The animations for being killed and being voted out |
 | `public/meeting.mp3` | Plays when a body is reported |
 | `public/connection.js` | Talks to the server, reconnects when signal drops |

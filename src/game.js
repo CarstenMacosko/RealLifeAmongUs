@@ -16,6 +16,8 @@ const KILL_WINDOW_MS = 5_000; // after a scan, how long the imposter has to pick
 const KILL_WINDOW_GRACE_MS = 500; // forgives a slow connection
 const SCAN_LEAD_MS = 500; // time for the orders to reach every phone
 const SCAN_REPLY_MS = 3_000; // how long to wait for phones to report what they heard
+const SHOW_VOTES_MS = 6_000; // how long everyone sees who voted for whom, plus a bit for every vote
+const SHOW_EACH_VOTE_MS = 350; // the same as in style.css, under "Voting"
 const CONFIRM_KILL_MS = 20_000; // how long a victim has to answer
 const FALSE_REPORT_COOLDOWN_MS = 30_000;
 const HOST_TIMEOUT_MS = 20_000;
@@ -78,6 +80,7 @@ export class Room {
     room.settings = { ...new Room(rest.code).settings, ...rest.settings };
     // Nobody is connected right after a restart. Phones rejoin on their own.
     room.players = new Map(players.map((p) => [p.id, { ...p, connected: false, mic: false, lastSeen: now() }]));
+    for (const p of room.players.values()) p.hat ??= room.freeHat(); // saved before there were hats
     return room;
   }
 
@@ -91,6 +94,7 @@ export class Room {
     const taken = [...this.players.values()].some((p) => p.name.toLowerCase() === name.toLowerCase());
     check(!taken, 'Someone already has that name');
     const player = {
+      hat: this.freeHat(),
       id: randomUUID(),
       token: randomUUID(), // secret: lets a phone reconnect as this player
       name,
@@ -102,6 +106,14 @@ export class Room {
     this.players.set(player.id, player);
     this.hostId ??= player.id;
     return player;
+  }
+
+  /** The first hat color nobody is wearing. See public/hats.js. */
+  freeHat() {
+    const worn = new Set([...this.players.values()].map((p) => p.hat));
+    let hat = 0;
+    while (worn.has(hat)) hat++;
+    return hat;
   }
 
   freshStats() {
@@ -400,7 +412,8 @@ export class Room {
     this.phase = 'meeting';
     this.scan = null;
     this.meeting = {
-      stage: 'gather', // gather -> voting -> result
+      stage: 'gather', // gather -> voting -> votes (who voted for whom) -> result
+      callerId: caller.id,
       callerName: caller.name,
       bodyName: body.name,
       deadNames: bodies.map((p) => p.name),
@@ -442,21 +455,26 @@ export class Room {
     const ranked = [...counts].sort((a, b) => b[1] - a[1]);
     const tied = ranked.length > 1 && ranked[0][1] === ranked[1][1];
     const ejected = ranked.length && !tied ? this.players.get(ranked[0][0]) : undefined; // 'skip' -> undefined
+    this.meeting.stage = 'votes';
+    this.meeting.endsAt = this.now() + SHOW_VOTES_MS + Object.keys(this.meeting.votes).length * SHOW_EACH_VOTE_MS;
+    this.meeting.outcome = {
+      ejectedId: ejected?.id ?? null,
+      ejectedName: ejected?.name ?? null,
+      wasImposter: ejected && this.settings.revealEjectedRole ? ejected.role === 'imposter' : null,
+      ejectedHat: ejected?.hat ?? null,
+      tied,
+    };
+  }
+
+  /** Everyone has seen the votes, so now somebody gets thrown out of the hot tub. */
+  showResult() {
+    this.meeting.stage = 'result';
+    this.meeting.endsAt = null;
+    const ejected = this.players.get(this.meeting.outcome.ejectedId);
     if (ejected) {
       ejected.alive = false;
       ejected.knownDead = true;
     }
-    this.meeting.stage = 'result';
-    this.meeting.endsAt = null;
-    this.meeting.outcome = {
-      ejectedName: ejected?.name ?? null,
-      wasImposter: ejected && this.settings.revealEjectedRole ? ejected.role === 'imposter' : null,
-      tied,
-      tally: ranked.map(([target, votes]) => ({
-        name: target === 'skip' ? 'Skip' : this.players.get(target).name,
-        votes,
-      })),
-    };
   }
 
   resume(id) {
@@ -508,6 +526,9 @@ export class Room {
     let changed = false;
     if (this.meeting?.stage === 'voting' && this.now() >= this.meeting.endsAt) {
       this.finishVoting();
+      changed = true;
+    } else if (this.meeting?.stage === 'votes' && this.now() >= this.meeting.endsAt) {
+      this.showResult();
       changed = true;
     }
     if (this.scan && this.now() >= this.scan.endsAt) {
@@ -561,6 +582,7 @@ export class Room {
       players: all.map((p) => ({
         id: p.id,
         name: p.name,
+        hat: p.hat,
         connected: p.connected,
         mic: p.mic,
         knownDead: ended ? !p.alive : p.knownDead,
@@ -588,11 +610,13 @@ export class Room {
         : null,
       meeting: meeting && {
         stage: meeting.stage,
+        callerId: meeting.callerId,
         callerName: meeting.callerName,
         bodyName: meeting.bodyName,
         deadNames: meeting.deadNames,
         endsAt: meeting.endsAt,
-        outcome: meeting.outcome,
+        outcome: meeting.stage === 'result' ? meeting.outcome : null, // no spoilers
+        votes: meeting.stage === 'votes' ? meeting.votes : null, // voterId -> targetId or 'skip'
         votedIds: Object.keys(meeting.votes), // who voted, but not for whom
         myVote: meeting.votes[id] ?? null,
       },

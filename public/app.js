@@ -4,6 +4,7 @@ import { Connection } from './connection.js';
 import * as chirps from './chirps.js';
 import * as device from './device.js';
 import { closeFishing, openFishing } from './fishing.js';
+import { face, HATS, hatOf, thumb } from './hats.js';
 import { killedScene, votedOutScene } from './scenes.js';
 
 const app = document.getElementById('app');
@@ -17,7 +18,9 @@ let sheet = null; // open overlay: null | 'secret' | 'report'
 let confirming = null; // the button waiting for a second tap
 let confirmTimer;
 let killedAt = 0; // when this phone found out, for the ghost animation
-let votedOutAt = 0; // when this phone saw the vote end, for the vote-out animation
+let votesShownAt = 0; // when this phone saw who voted for whom
+let votedOutAt = 0; // when the vote-out animation began
+let voteFor = null; // the player (or 'skip') we tapped, but haven't confirmed
 let pickByName = false; // the imposter opened the backup way to kill
 const drafts = { name: storage.getItem('name') ?? '', code: params.get('room') ?? '', task: '', location: '' };
 
@@ -52,6 +55,7 @@ async function act(type, data = {}) {
 }
 
 const secondsLeft = (at) => Math.max(0, Math.ceil((at - Date.now() - clockOffset) / 1000));
+const plainSeconds = (at) => `${secondsLeft(at)}s`;
 const clock = (at) => {
   const s = secondsLeft(at);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -113,6 +117,7 @@ const taskText = (task) => [
 ];
 
 const isHost = () => view.hostId === view.me.id;
+const byId = (id) => view.players.find((p) => p.id === id);
 const hostName = () => view.players.find((p) => p.id === view.hostId)?.name ?? 'the host';
 
 // ---------- Joining ----------
@@ -151,7 +156,12 @@ function onState(message) {
     confirming = null;
     device.quietBuzz();
   }
-  if (view.meeting?.stage === 'result' && before?.meeting?.stage === 'voting') votedOutAt = Date.now();
+  const stage = view.meeting?.stage;
+  if (stage !== before?.meeting?.stage) {
+    voteFor = null;
+    if (stage === 'votes' && before) votesShownAt = Date.now();
+    if (stage === 'result' && before) votedOutAt = Date.now();
+  }
   if (view.me.isBody && before && !before.me.isBody) {
     killedAt = Date.now();
     sheet = null;
@@ -269,6 +279,7 @@ function lobbyScreen() {
     h('div', { class: 'card' },
       h('h2', {}, `Players (${players.length})`),
       players.map((p) => h('div', { class: 'row' },
+        face(p),
         h('span', { class: 'grow' }, p.name, p.id === view.me.id ? ' (you)' : '', p.id === view.hostId ? ' 👑' : ''),
         !p.connected && h('span', { class: 'tag bad' }, 'offline'),
         p.connected && h('span', { class: p.mic ? 'tag' : 'tag bad' }, p.mic ? '🎤 ✓' : 'no mic'),
@@ -348,7 +359,7 @@ function playingScreen() {
   }
   if (me.isBody) {
     return [h('div', { class: 'full' },
-      killedScene(killedAt),
+      killedScene(hatOf(byId(me.id)).color, killedAt),
       h('h1', {}, 'You were killed'),
       h('p', {}, 'An imposter froze you solid.'),
       h('p', {}, 'Lie down right where you are and stay quiet.'),
@@ -375,6 +386,7 @@ function playerStatusCard() {
   return h('details', { class: 'card', id: 'players', open: document.getElementById('players')?.open ?? false },
     h('summary', {}, 'Players'),
     view.players.map((p) => h('div', { class: 'row' },
+      face(p),
       h('span', { class: p.knownDead ? 'grow dead' : 'grow' }, p.name),
       !p.connected && h('span', { class: 'tag bad' }, 'offline'),
       isHost() && p.id !== view.me.id &&
@@ -393,7 +405,7 @@ function reportSheet() {
     h('p', { class: 'center dim' }, 'Only report someone you can see lying down. A wrong report locks this for 30 seconds.'),
     cooling > 0 && h('p', { class: 'center' }, 'You can report again in ', h('span', { 'data-until': view.me.reportReadyAt }, clock(view.me.reportReadyAt))),
     view.players.filter((p) => !p.knownDead && p.id !== view.me.id).map((p) =>
-      confirmButton(`report-${p.id}`, p.name, { class: 'big', disabled: cooling > 0 }, () => act('report', { playerId: p.id }))),
+      confirmButton(`report-${p.id}`, [face(p), p.name], { class: 'big named', disabled: cooling > 0 }, () => act('report', { playerId: p.id }))),
     closeButton(),
   ];
 }
@@ -475,36 +487,105 @@ function meetingScreen() {
         : h('p', { class: 'center dim' }, `${hostName()} starts the vote when everyone is here`)];
   }
 
-  if (meeting.stage === 'voting') {
-    const canVote = me.alive && !meeting.myVote;
-    return [...intro,
-      h('div', { class: 'timer', 'data-until': meeting.endsAt }, clock(meeting.endsAt)),
-      h('p', { class: 'center' }, !me.alive ? "Dead players can't vote or talk" : canVote ? 'Who is an imposter?' : 'Vote locked in'),
-      view.players.filter((p) => !p.knownDead).map((p) =>
-        confirmButton(`vote-${p.id}`,
-          `${p.name}${meeting.votedIds.includes(p.id) ? ' (voted)' : ''}${meeting.myVote === p.id ? ' 👈' : ''}`,
-          { class: 'big', disabled: !canVote }, () => act('vote', { playerId: p.id }))),
-      confirmButton('vote-skip', `Skip vote${meeting.myVote === 'skip' ? ' 👈' : ''}`, { disabled: !canVote }, () => act('vote', { playerId: 'skip' }))];
-  }
+  if (meeting.stage !== 'result') return meeting.stage === 'voting' ? votingBoard() : votesBoard();
 
   const { outcome } = meeting;
   return [
     outcome.ejectedName
-      ? votedOutScene(votedOutAt, `${outcome.ejectedName} was voted out of the hot tub`,
+      ? votedOutScene((HATS[outcome.ejectedHat] ?? HATS[0]).color, votedOutAt, `${outcome.ejectedName} was voted out of the hot tub`,
         outcome.wasImposter === null ? '' : `${outcome.ejectedName} was ${outcome.wasImposter ? '' : 'not '}an imposter.`)
       : h('div', { class: 'full' },
         h('h1', {}, 'Nobody was voted out of the hot tub'),
-        outcome.tied && h('p', { class: 'dim' }, 'The vote was tied.')),
+        h('p', { class: 'dim' }, outcome.tied ? 'The vote was tied.' : 'The vote was skipped.')),
     // Comes in after the vote-out scene, so it doesn't spoil it.
     h('div', { class: outcome.ejectedName ? 'stack after-vote' : 'stack', style: `--ago:${Date.now() - votedOutAt}ms` },
-      h('div', { class: 'card' },
-        h('h2', {}, 'Votes'),
-        outcome.tally.length
-          ? outcome.tally.map((t) => h('div', { class: 'row' }, h('span', { class: 'grow' }, t.name), h('strong', {}, String(t.votes))))
-          : h('p', { class: 'dim' }, 'Nobody voted')),
       isHost()
         ? h('button', { class: 'primary big', onclick: () => act('resume') }, 'Keep playing')
         : h('p', { class: 'center dim' }, `Waiting for ${hostName()} to continue`)),
+  ];
+}
+
+// ---------- The voting board ----------
+
+const MEGAPHONE = '<svg viewBox="0 0 48 40"><path d="M4 15h9L38 4v32L13 25H4ZM14 26l4 11h6l-4-9" fill="#c3cedb" stroke="#26364d" stroke-width="3" stroke-linejoin="round"/><path d="M38 14q6 6 0 12" fill="none" stroke="#26364d" stroke-width="3" stroke-linecap="round"/></svg>';
+const DEAD_MARK = '<svg viewBox="0 0 40 40"><path d="M7 7l26 26M33 7L7 33" stroke="#d3222c" stroke-width="7" stroke-linecap="round"/></svg>';
+
+function badge(className, label, html) {
+  const el = h('span', { class: `badge ${className}`, role: 'img', ariaLabel: label });
+  el.innerHTML = html;
+  return el;
+}
+
+/** Everyone who can be voted for, then the dead ones. */
+const boardPlayers = () => [...view.players].sort((a, b) => a.knownDead - b.knownDead);
+
+/** One player on the board. `extra` goes under their name. */
+function boardCard(p, { onPick, extra, showVoted } = {}) {
+  const inside = [
+    face(p),
+    h('span', { class: 'who' }, p.name),
+    p.knownDead && badge('killed', 'Dead', DEAD_MARK),
+    p.id === view.meeting.callerId && badge('caller', 'Reported the body', MEGAPHONE),
+    showVoted && view.meeting.votedIds.includes(p.id) && h('span', { class: 'voted' }, 'I voted'),
+  ];
+  return h('div', { class: `seat${p.knownDead ? ' gone' : ''}${voteFor === p.id ? ' picked' : ''}` },
+    onPick ? h('button', { class: 'pick', ariaLabel: `Pick ${p.name}`, onclick: onPick }, inside) : h('div', { class: 'pick' }, inside),
+    extra);
+}
+
+/** The green check and red X that show up once you pick someone. */
+function confirmVote(target, label, button = '✓ Vote') {
+  return h('div', { class: 'confirm' },
+    h('button', { class: 'yes', ariaLabel: label, onclick: () => act('vote', { playerId: target }) }, button),
+    h('button', { class: 'no', ariaLabel: 'Cancel', onclick: () => { voteFor = null; render(); } }, '✕'));
+}
+
+function votingBoard() {
+  const { meeting, me } = view;
+  const canVote = me.alive && !meeting.myVote;
+  const pick = (target) => () => { voteFor = target; render(); };
+  return [
+    h('h1', {}, 'Who Is The Imposter?'),
+    h('p', { class: 'center' }, !me.alive ? "Dead players can't vote or talk" : canVote ? 'Tap a name, then confirm your vote' : 'Vote locked in. Waiting for everyone else'),
+    h('div', { class: 'seats' }, boardPlayers().map((p) => boardCard(p, {
+      showVoted: true,
+      onPick: canVote && !p.knownDead && pick(p.id),
+      extra: canVote && voteFor === p.id && confirmVote(p.id, `Confirm vote for ${p.name}`),
+    }))),
+    h('div', { class: 'board-foot' },
+      canVote && (voteFor === 'skip'
+        ? h('div', { class: 'skipping' }, h('strong', {}, 'Skip?'), confirmVote('skip', 'Confirm skipping your vote', '✓ Skip'))
+        : h('button', { class: 'skip', onclick: pick('skip') }, 'Skip vote')),
+      h('span', { class: 'ends' }, 'Voting ends in: ', h('b', { 'data-until': meeting.endsAt, 'data-plain': 1 }, plainSeconds(meeting.endsAt)))),
+  ];
+}
+
+/** How many votes to show by now. The timing matches "vote-in" in style.css. */
+const votesDue = () => Math.max(0, Math.floor((Date.now() - votesShownAt - 800) / 350) + 1);
+let votesDrawn = 0;
+
+/** Everyone sees who voted for whom, one thumb at a time. */
+function votesBoard() {
+  const { votes, endsAt } = view.meeting;
+  const voted = view.players.filter((p) => votes[p.id]);
+  votesDrawn = votesDue();
+  const thumbsFor = (target) => {
+    // Later votes aren't on the page yet: an empty space would give them away.
+    const voters = voted.slice(0, votesDrawn).filter((p) => votes[p.id] === target);
+    return voters.length > 0 && h('div', { class: 'thumbs' }, voters.map((p) => {
+      const el = thumb(p);
+      el.style.setProperty('--nth', voted.indexOf(p));
+      return el;
+    }));
+  };
+  return [
+    h('h1', {}, 'Voting Results'),
+    h('div', { class: 'stack', style: `--ago:${Date.now() - votesShownAt}ms` },
+      h('div', { class: 'seats' }, boardPlayers().map((p) => boardCard(p, { extra: thumbsFor(p.id) }))),
+      h('div', { class: 'seat skipped' }, h('strong', {}, 'Skipped voting'), thumbsFor('skip')),
+      voted.length === 0 && h('p', { class: 'center' }, 'Nobody voted')),
+    h('div', { class: 'board-foot' },
+      h('span', { class: 'ends' }, 'Proceeding in: ', h('b', { 'data-until': endsAt, 'data-plain': 1 }, plainSeconds(endsAt)))),
   ];
 }
 
@@ -518,6 +599,7 @@ function endedScreen() {
       h('p', {}, view.result.reason)),
     h('div', { class: 'card' },
       view.players.map((p) => h('div', { class: 'row' },
+        face(p),
         h('span', { class: p.knownDead ? 'grow dead' : 'grow' }, p.name),
         h('span', { class: p.role }, p.role === 'imposter' ? 'Imposter' : 'Crewmate')))),
     isHost()
@@ -560,6 +642,7 @@ function render() {
   redrawing = true;
   app.replaceChildren(...screen.flat(Infinity).filter(Boolean));
   redrawing = false;
+  document.body.classList.toggle('is-board', ['voting', 'votes'].includes(view?.meeting?.stage));
   document.body.classList.toggle('is-body', Boolean(view?.phase === 'playing' && view.me.isBody));
 
   const sheetEl = document.querySelector('.sheet');
@@ -575,12 +658,14 @@ let lastCount = null; // the last countdown number that beeped
 setInterval(() => {
   let finished = false;
   for (const el of document.querySelectorAll('[data-until]')) {
-    const text = clock(Number(el.dataset.until));
+    const text = (el.dataset.plain ? plainSeconds : clock)(Number(el.dataset.until));
     if (el.textContent !== text) {
       el.textContent = text;
-      finished ||= text === '0:00';
+      finished ||= text === '0:00' || text === '0s';
     }
   }
+  const meeting = view?.meeting;
+  if (meeting?.stage === 'votes' && votesDue() > votesDrawn && votesDrawn < Object.keys(meeting.votes).length) finished = true;
   const count = document.querySelector('[data-count]');
   if (count) {
     const left = String(secondsLeft(Number(count.dataset.count)));
@@ -593,7 +678,7 @@ setInterval(() => {
     }
     lastCount = left;
   }
-  if (finished) render(); // turns cooled-down buttons back on
+  if (finished) render(); // turns cooled-down buttons back on, and shows the next vote
 }, 100);
 
 // Falling snow. It lives outside #app, so redrawing never restarts it.

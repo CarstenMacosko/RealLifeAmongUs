@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Room } from '../src/game.js';
+import { HATS } from '../public/hats.js';
+import { MAX_PLAYERS, Room } from '../src/game.js';
 
 function setup({ players = 6, start = true, ...settings } = {}) {
   let time = 1_000_000;
@@ -141,11 +142,26 @@ test('a false report has a cooldown', () => {
 });
 
 test('voting out the last imposter wins the game for the crew', () => {
-  const { room, host, players, findBody, imposters: [imp] } = setup();
+  const { room, host, players, findBody, wait, imposters: [imp] } = setup();
   findBody();
   room.startVoting(host.id);
   for (const p of players) if (p.alive) room.vote(p.id, imp.id);
-  assert.equal(room.meeting.outcome.wasImposter, true);
+
+  // First everyone sees who voted for whom, without giving away the ending.
+  let seen = room.viewFor(host.id);
+  assert.equal(seen.meeting.stage, 'votes');
+  assert.equal(seen.meeting.votes[host.id] ?? imp.id, imp.id);
+  assert.equal(seen.meeting.outcome, null);
+  assert.equal(seen.players.find((p) => p.id === imp.id).knownDead, false);
+  assert.throws(() => room.resume(host.id), /not over/);
+
+  wait(20);
+  room.tick();
+  seen = room.viewFor(host.id);
+  assert.equal(seen.meeting.stage, 'result');
+  assert.equal(seen.meeting.votes, null);
+  assert.equal(seen.meeting.outcome.wasImposter, true);
+  assert.equal(imp.alive, false);
   room.resume(host.id);
   assert.equal(room.result.winner, 'crewmates');
 });
@@ -160,6 +176,8 @@ test('ties and timeouts eject nobody, and play goes on', () => {
   wait(120);
   room.tick();
   assert.equal(room.meeting.outcome.tied, true);
+  wait(20);
+  room.tick();
   room.resume(host.id);
   assert.equal(room.phase, 'playing');
 });
@@ -342,4 +360,23 @@ test('private locations replace the public ones, matched by task name', () => {
   room.usePrivateLocations({ [first.name]: 'Secret spot', 'No such task': 'Nowhere' });
   assert.equal(first.location, 'Secret spot');
   assert.equal(second.location, before);
+});
+
+test('votes stay secret until everyone has voted', () => {
+  const { room, host, findBody, crew } = setup();
+  findBody();
+  room.startVoting(host.id);
+  room.vote(crew[0].id, crew[1].id);
+  const { meeting } = room.viewFor(crew[1].id);
+  assert.deepEqual(meeting.votedIds, [crew[0].id]);
+  assert.equal(meeting.votes, null);
+});
+
+test('everyone gets their own hat color, and a free one is used again', () => {
+  const { room, players } = setup({ players: MAX_PLAYERS, start: false });
+  assert.equal(new Set(players.map((p) => p.hat)).size, MAX_PLAYERS);
+  assert.equal(new Set(HATS.map((h) => h.color)).size, HATS.length);
+  assert.ok(players.every((p) => HATS[p.hat]));
+  room.remove(players[3].id);
+  assert.equal(room.join('New').hat, 3);
 });

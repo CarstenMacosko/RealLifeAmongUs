@@ -13,7 +13,7 @@ const SNOWMAN = `
 </g>
 <path d="M110 288a50 50 0 0 0 88-15q-38 32-88 15ZM122 214a38 38 0 0 0 64-14q-28 25-64 14Z" fill="#cfe5f5"/>
 <g fill="#26364d"><circle cx="150" cy="178" r="4"/><circle cx="150" cy="194" r="4"/><circle cx="150" cy="210" r="4"/></g>
-<path d="M118 108h64v7h-64zM129 72h42v37h-42z" fill="#26364d"/><path d="M129 97h42v9h-42z" fill="#e0484c"/>
+<path d="M118 108h64v7h-64zM129 72h42v37h-42z" style="fill:var(--hat)" stroke="#8dbbdc" stroke-width="3" stroke-linejoin="round"/>
 <path d="M150 132l25 5-25 5Z" fill="#f28a2e"/>`;
 const EYES = '<g fill="#26364d"><circle cx="140" cy="125" r="4"/><circle cx="160" cy="125" r="4"/></g>';
 
@@ -42,20 +42,21 @@ const KILLED = `
   </g></g>
 </svg>`;
 
-function scene(className, startedAt, html) {
+function scene(className, hatColor, startedAt, html) {
   const el = document.createElement('div');
   el.className = className;
   el.style.setProperty('--ago', `${Date.now() - startedAt}ms`);
+  el.style.setProperty('--hat', hatColor);
   el.innerHTML = html;
   return el;
 }
 
 /** Your snowman freezes, and its ghost floats out. */
-export const killedScene = (startedAt) => scene('killed-scene', startedAt, KILLED);
+export const killedScene = (hatColor, startedAt) => scene('killed-scene', hatColor, startedAt, KILLED);
 
 /** A snowman tumbles across the screen, and the text appears behind it. */
-export function votedOutScene(startedAt, text, reveal) {
-  const el = scene('voted-scene', startedAt, `
+export function votedOutScene(hatColor, startedAt, text, reveal) {
+  const el = scene('voted-scene', hatColor, startedAt, `
     <h1></h1><p></p>
     <div class="flight"><svg viewBox="60 60 180 256" aria-hidden="true">${SNOWMAN}${EYES}</svg></div>`);
   el.querySelector('h1').textContent = text; // names are typed by players, so never as HTML

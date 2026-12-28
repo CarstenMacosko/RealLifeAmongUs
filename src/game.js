@@ -25,7 +25,7 @@ export const SETTING_LIMITS = {
   imposters: [1, 1, 5],
   killCooldownSec: [45, 5, 300],
   killRangeM: [3, 1, 10],
-  tasksPerPlayer: [4, 1, 10],
+  tasksPerPlayer: [6, 1, 10],
   votingSec: [120, 15, 600],
 };
 

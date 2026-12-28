@@ -560,7 +560,7 @@ function render() {
   redrawing = true;
   app.replaceChildren(...screen.flat(Infinity).filter(Boolean));
   redrawing = false;
-  document.body.classList.toggle('is-body', Boolean(view?.me.isBody));
+  document.body.classList.toggle('is-body', Boolean(view?.phase === 'playing' && view.me.isBody));
 
   const sheetEl = document.querySelector('.sheet');
   if (sheetEl) sheetEl.scrollTop = scroll;
